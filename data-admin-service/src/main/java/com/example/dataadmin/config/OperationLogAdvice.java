@@ -122,9 +122,7 @@ public class OperationLogAdvice extends RequestBodyAdviceAdapter
                     }
                     before = snapshots.toString();
                 }
-                if ("/processing/telemetry-filter-selection/update".equals(request.getServletPath())) {
-                    before = rules.findActiveById(text(property(body, "taskId")), number(property(body, "parseRuleId")));
-                }
+                // 参数单选和多选均由勾选业务层取得完整快照并记录日志，此处不再按单个主键查询。
             } catch (Exception ignored) {
                 // 业务层仍负责验证；日志上下文取得失败不能替代业务错误。
             }

@@ -44,7 +44,7 @@ public class TelemetryFilterController {
                 telemetryCode, selectionType, targetId));
     }
 
-    /** 勾选或取消勾选时立即保存当前遥测参数。 */
+    /** 勾选或取消勾选时，在同一事务中保存单个或多个遥测参数。 */
     @PostMapping("/telemetry-filter-selection/update")
     public ApiResponse<Boolean> update(@Valid @RequestBody TelemetryFilterSelectionRequest request) {
         service.update(request);

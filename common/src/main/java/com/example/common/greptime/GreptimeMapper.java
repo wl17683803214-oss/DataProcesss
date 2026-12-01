@@ -13,6 +13,8 @@ public interface GreptimeMapper {
     void createTableRegistry();
     /** 创建每日遥测统计表。 */
     void createDailyStatisticsTable();
+    long countDailyStatistics(Map<String, Object> query);
+    List<DailyTelemetryStatisticsRecord> pageDailyStatistics(Map<String, Object> query);
     List<String> dailyStatisticsPrimaryKey(@Param("databaseName") String databaseName);
     List<DailyTelemetryStatistics> dailyStatistics(@Param("tableName") String tableName,
             @Param("startTime") Timestamp startTime, @Param("endTime") Timestamp endTime);

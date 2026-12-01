@@ -122,7 +122,7 @@ public class BaselineDeviceSyncService {
         return new BaselineDeviceSyncVO(seenIds.size(), rules.size(), skipped, imported);
     }
 
-    /** 下载原始文件到内存，复用手动导入解析后再检查设备身份及跨表重名。 */
+    /** 下载原始文件到内存并校验设备身份，同名工作表采用基线最后返回的一份。 */
     private void appendRules(String taskId, String baseUrl, JsonNode table,
             Map<String, List<TelemetryParseRuleConfig>> rules) {
         // 第一步：文件名只用于选择解析格式，设备身份仍来自有效工作表名称。
@@ -140,7 +140,7 @@ public class BaselineDeviceSyncService {
             throw new IllegalArgumentException("设备参数表【" + tableId + "】处理失败："
                     + exception.getMessage(), exception);
         }
-        // 第三步：每个工作表单独校验序号，不合并不同设备；同名设备禁止相互覆盖。
+        // 第三步：每份工作表独立校验序号，同名设备按基线返回顺序使用后表整体覆盖前表。
         for (Map.Entry<String, List<TelemetryParseRuleConfig>> sheet : sheets.entrySet()) {
             String name = sheet.getKey();
             int separator = name.indexOf('_');
@@ -149,10 +149,11 @@ public class BaselineDeviceSyncService {
                     || name.substring(separator + 1).trim().isEmpty()) {
                 throw new IllegalArgumentException("设备工作表名称必须使用通道名称_业务标识格式且不超过100个字符：" + name);
             }
-            if (rules.containsKey(name)) {
-                throw new IllegalArgumentException("基线参数表存在重复设备工作表：" + name);
+            // 整体替换参数集合，前表独有的参数不保留，统计数量只计算最终生效的一份。
+            if (rules.put(name, sheet.getValue()) != null) {
+                LOGGER.info("基线设备工作表重名，使用后返回的参数表整体覆盖，设备名称：{}，参数表主键：{}",
+                        name, tableId);
             }
-            rules.put(name, sheet.getValue());
         }
     }
 }

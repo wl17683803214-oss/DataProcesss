@@ -26,6 +26,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Set;
@@ -34,6 +35,9 @@ import java.util.Set;
 @Service
 @Transactional(readOnly = true)
 public class TelemetryFilterService {
+    /** 参数主键分批查询，避免一次勾选过多参数时超过数据库绑定参数限制。 */
+    private static final int RULE_QUERY_BATCH_SIZE = 500;
+
     /** 复用操作日志服务，离线构造时可不注入。 */
     @org.springframework.beans.factory.annotation.Autowired
     private OperationLogService operationLogs;
@@ -152,28 +156,88 @@ public class TelemetryFilterService {
         return roots;
     }
 
-    /** 即时保存单个参数勾选，主键和代号由有效解析配置确定。 */
+    /** 先校验整批参数，再在同一事务中保存勾选，任意异常整体回滚。 */
     @Transactional(rollbackFor = Exception.class)
     public void update(TelemetryFilterSelectionRequest request) {
-        // 参数勾选与整页可视化导入、参数表替换共同串行，锁内重新检查组件归属。
+        // 第一步：兼容单个主键和英文逗号分隔的多个主键，完整校验格式后去重。
+        List<Long> ids = parseRuleIds(request.getParseRuleId());
+        if (request.getChecked() == null) {
+            throw new IllegalArgumentException("勾选状态不能为空");
+        }
+
+        // 第二步：与整页导入、参数表替换共用事务锁，锁内复用场景与组件归属校验。
         deviceMapper.lockGlobalConfiguration();
         long scopeId = scopeService.require(request.getTaskId(),
                 request.getSelectionType(), request.getTargetId());
-        TelemetryParseRuleConfig rule = ruleMapper.findActiveById(
-                request.getTaskId(), request.getParseRuleId());
-        if (rule == null) {
-            throw new IllegalArgumentException("全局配置中不存在有效的遥测参数");
+
+        // 第三步：复用现有批量查询，全部参数均有效后才允许修改任何勾选记录。
+        Map<Long, TelemetryParseRuleConfig> rulesById = new HashMap<>();
+        for (int start = 0; start < ids.size(); start += RULE_QUERY_BATCH_SIZE) {
+            List<Long> batch = ids.subList(start, Math.min(start + RULE_QUERY_BATCH_SIZE, ids.size()));
+            for (TelemetryParseRuleConfig rule : ruleMapper.findActiveByIds(request.getTaskId(), batch)) {
+                rulesById.put(rule.getId(), rule);
+            }
         }
-        boolean before = selectionMapper.findSelectedCodes(request.getTaskId(), rule.getDeviceSatelliteId(),
-                request.getSelectionType(), scopeId).contains(rule.getTelemetryCode());
-        boolean after = Boolean.TRUE.equals(request.getChecked());
-        // 请求返回成功但状态没有变化时，不写重复操作日志。
-        org.springframework.web.context.request.RequestAttributes attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        for (Long id : ids) {
+            if (!rulesById.containsKey(id)) {
+                throw new IllegalArgumentException("全局配置中不存在有效的遥测参数，参数主键：" + id);
+            }
+        }
+
+        // 第四步：业务层记录真实变化，禁止响应日志切面再追加笼统或重复的成功日志。
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes != null) {
-            attributes.setAttribute(com.example.dataadmin.config.OperationLogAdvice.SELECTION_RECORDED,
-                    true, org.springframework.web.context.request.RequestAttributes.SCOPE_REQUEST);
+            attributes.setAttribute(OperationLogAdvice.SELECTION_RECORDED, true, RequestAttributes.SCOPE_REQUEST);
         }
-        // 勾选时只保存有效记录；取消时物理删除，同时清理同身份的历史取消记录。
+
+        // 第五步：同一设备仅查询一次已选代号，同设备同代号的多个参数共用一份勾选。
+        Map<Long, Set<String>> selectedByDevice = new HashMap<>();
+        Map<Long, Set<String>> processedByDevice = new HashMap<>();
+        for (Long id : ids) {
+            TelemetryParseRuleConfig rule = rulesById.get(id);
+            Long deviceId = rule.getDeviceSatelliteId();
+            Set<String> processed = processedByDevice.computeIfAbsent(deviceId, key -> new HashSet<>());
+            if (!processed.add(rule.getTelemetryCode())) {
+                continue;
+            }
+            Set<String> selected = selectedByDevice.computeIfAbsent(deviceId,
+                    key -> new HashSet<>(selectionMapper.findSelectedCodes(request.getTaskId(),
+                            key, request.getSelectionType(), scopeId)));
+            updateSelection(request, rule, scopeId, selected.contains(rule.getTelemetryCode()));
+        }
+    }
+
+    /** 主键只允许正整数字符串，空项、非法字符及超出长整数范围均拒绝整批请求。 */
+    private List<Long> parseRuleIds(String value) {
+        // 第一步：保留分隔后的空项，防止连续逗号或末尾逗号被静默忽略。
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException("参数解析配置主键不能为空");
+        }
+        Set<Long> ids = new LinkedHashSet<>();
+        for (String part : value.split(",", -1)) {
+            String idText = part.trim();
+            if (!idText.matches("[0-9]+")) {
+                throw new IllegalArgumentException("参数解析配置主键必须为正整数，多个主键请使用英文逗号分隔，且不能包含空项");
+            }
+            // 第二步：按数值去重并保持提交顺序，避免同一主键产生重复写入与日志。
+            try {
+                long id = Long.parseLong(idText);
+                if (id <= 0) {
+                    throw new IllegalArgumentException("参数解析配置主键必须大于零");
+                }
+                ids.add(id);
+            } catch (NumberFormatException exception) {
+                throw new IllegalArgumentException("参数解析配置主键超出长整数范围");
+            }
+        }
+        return new ArrayList<>(ids);
+    }
+
+    /** 复用单个勾选的持久化与提交后日志逻辑，由批量入口统一控制事务。 */
+    private void updateSelection(TelemetryFilterSelectionRequest request, TelemetryParseRuleConfig rule,
+            long scopeId, boolean before) {
+        // 第一步：勾选时只保存有效记录，取消时物理删除并清理历史取消记录。
+        boolean after = Boolean.TRUE.equals(request.getChecked());
         if (after) {
             if (!before) {
                 selectionMapper.save(request.getTaskId(), rule.getDeviceSatelliteId(),
@@ -183,7 +247,7 @@ public class TelemetryFilterService {
             selectionMapper.deleteSelected(request.getTaskId(), rule.getDeviceSatelliteId(),
                     rule.getTelemetryCode(), request.getSelectionType(), scopeId);
         }
-        // 重复取消可清理历史记录，但勾选状态未变化时仍不生成重复日志。
+        // 第二步：重复取消可清理历史记录，只有状态变化时才在事务提交后记录中文日志。
         if (before == after) { return; }
         if (operationLogs != null) {
             com.example.dataadmin.entity.DeviceSatellite device = deviceMapper.findActive(request.getTaskId(), rule.getDeviceSatelliteId());

@@ -221,7 +221,8 @@ public class DataVisualizationServiceImpl implements DataVisualizationService {
         }
         TelemetryFilterSelectionRequest request = new TelemetryFilterSelectionRequest();
         request.setTaskId(widget.getTaskId());
-        request.setParseRuleId(item.getParseRuleId());
+        // 内部单选统一转为主键文本，复用支持多选的勾选入口。
+        request.setParseRuleId(String.valueOf(item.getParseRuleId()));
         request.setChecked(checked);
         request.setSelectionType(widget.getWidgetType() == 1
                 ? BusinessEnums.SelectionType.VISUALIZATION_CURVE.getCode()

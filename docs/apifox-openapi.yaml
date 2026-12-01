@@ -4481,9 +4481,10 @@ paths:
     post:
       tags:
       - 数据处理
-      summary: 即时保存遥测参数勾选状态
+      summary: 即时保存单个或多个遥测参数勾选状态
       description: |-
-        勾选或取消时立即生效，按taskId、selectionType、targetId隔离。设备卫星主键和遥测代号由parseRuleId对应的有效参数解析配置确定，无需单独提交；勾选时保存有效记录，取消勾选时物理删除当前场景和目标下该参数的勾选记录，重复取消仍返回成功。只删除勾选关系，不删除参数解析配置或历史遥测数据。筛选树与后续数据查询必须使用相同的场景和目标。 实时缓存使用全部页面及组件勾选并集，按任务和设备卫星隔离；管理服务每秒同步Redis，处理服务每秒刷新内存，正常情况下约两秒内生效。空勾选不写参数实时快照，正常帧和异常帧缓存继续更新。新勾选的最新值从同步后的后续报文开始生成，WebSocket仍按订阅范围筛选。
+        parseRuleId支持英文逗号分隔的多个主键字符串（如"81,82,83"），兼容原数字单值81及字符串单值"81"；自动去除各项首尾空白并按数值去重。同一请求的参数统一应用checked、selectionType和targetId，允许跨设备卫星选择。主键必须为正的64位整数，空项、非数字、超出范围或任意参数不存在、已删除时整批失败；先校验全部参数，再在同一事务中修改，任何异常整体回滚。同一设备同一遥测代号的多个配置共用一份勾选关系，不重复写入或记录变化日志。
+        勾选或取消按selectionType、targetId隔离，不接收任务编号。设备卫星主键和遥测代号由有效参数解析配置确定，无需单独提交；勾选时保存有效记录，取消勾选时物理删除当前场景和目标下这些参数的勾选记录，重复取消仍返回成功，响应保持data=true。只删除勾选关系，不删除参数解析配置或历史遥测数据。筛选树与后续数据查询必须使用相同的场景和目标。实时缓存使用全部页面及组件勾选并集，按设备卫星隔离；管理服务每秒同步Redis，处理服务每秒刷新内存，正常情况下约两秒内生效。空勾选不写参数实时快照，正常帧和异常帧缓存继续更新。新勾选的最新值从同步后的后续报文开始生成，WebSocket仍按订阅范围筛选。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       requestBody:
         required: true
@@ -4498,9 +4499,14 @@ paths:
               - targetId
               properties:
                 parseRuleId:
-                  type: integer
-                  format: int64
-                  description: 参数解析配置主键，使用筛选树中遥测参数节点的id；不是设备卫星ID、所属系统ID或遥测代号。
+                  description: 参数解析配置主键，推荐传英文逗号分隔的字符串，兼容原数字单值。使用筛选树中遥测参数节点的id；不是设备卫星ID、所属系统ID或遥测代号。自动去空白、去重，任一主键无效则整批失败。
+                  oneOf:
+                  - type: string
+                    example: "81,82,83"
+                  - type: integer
+                    format: int64
+                    minimum: 1
+                    example: 81
                 checked:
                   type: boolean
                   description: 勾选状态：true表示勾选，false表示取消勾选；只有遥测参数节点可以勾选。
@@ -4530,7 +4536,7 @@ paths:
                   format: int64
                   description: 勾选目标主键：selectionType为1或2时必须填0；为3或4时填写当前任务、当前用户的对应组件widgetId，3对应实时数据组件，4对应实时曲线组件。不是设备卫星ID或参数解析配置ID。
             example:
-              parseRuleId: 81
+              parseRuleId: "81,82,83"
               checked: true
               selectionType: 3
               targetId: 205
@@ -4822,7 +4828,7 @@ paths:
                       processParam:
                         type: string
                         nullable: true
-                        description: 斜线分隔的有序参数，按脚本parameterTypes解释为数值常量或同帧遥测代号；无声明时仍为数值，telemetry_raw引用缺失时告警且不补0
+                        description: 斜线分隔的有序参数，计算前忽略末尾最后一个斜线，例如1/0/等同于1/0，原始文本保存和返回不变；中间空数值参数仍报错。按脚本parameterTypes解释为数值常量或同帧遥测代号；无声明时仍为数值，telemetry_raw引用缺失时告警且不补0
                       decimalPlaces:
                         type: string
                         nullable: true
@@ -4937,7 +4943,7 @@ paths:
       - 数据处理
       summary: 同步基线全部设备遥测参数
       description: |-
-        使用baseline.sso.api-base-url和trial-param-table-list-path拼接基线地址，以POST JSON请求pageNum和pageSize=99999，按total继续分页，兼容最外层rows/total和data.rows/data.total。读取每条记录的fileUrl下载原始参数表到内存，按fileName识别.xls、.xlsx或.txt格式，不读取paramData，不在本地保存下载文件。与手动导入共用固定十九列顺序，跳过首行且不匹配表头文字；第10列为正常值范围，第11列为预警值范围，中间空列保留位置，十九列之后不参与解析。Excel读取全部非空Sheet，每个Sheet作为设备；TXT作为单个设备。名称和编码取完整Sheet名或TXT不带扩展名的文件名，必须符合通道名称_业务标识格式且不超过100个字符。按设备类型和名称全局匹配，保留主键并替换参数及系统层级。fileUrl缺失或为空时跳过并保留已有数据，paramData为空不影响同步；未返回设备不删除，卫星不受影响。重复参数表主键、跨表同名设备、分页不完整、文件名无效、下载失败或参数无效时整体不提交；全部校验成功后在同一事务入库，提交后刷新运行接口快照。成功响应仍须结合importedParameterCount和skippedTableCount判断实际导入数量。
+        使用baseline.sso.api-base-url和trial-param-table-list-path拼接基线地址，以POST JSON请求pageNum和pageSize=99999，按total继续分页，兼容最外层rows/total和data.rows/data.total。读取每条记录的fileUrl下载原始参数表到内存，按fileName识别.xls、.xlsx或.txt格式，不读取paramData，不在本地保存下载文件。与手动导入共用固定十九列顺序，跳过首行且不匹配表头文字；第10列为正常值范围，第11列为预警值范围，中间空列保留位置，十九列之后不参与解析。Excel读取全部非空Sheet，每个Sheet识别一个设备；TXT识别单个设备。名称和编码取完整Sheet名或TXT不带扩展名的文件名，必须符合通道名称_业务标识格式且不超过100个字符。不同参数表出现同名设备时，按基线分页及每页记录返回顺序，由最后一份同名Sheet整体覆盖前一份参数，前表独有参数也不保留；每份Sheet内仍要求序号唯一。设备数量按最终名称去重，参数数量只统计最后保留的集合，同名覆盖不计入跳过数量。按设备类型和名称全局匹配，保留主键并替换参数及系统层级。fileUrl缺失或为空时跳过并保留已有数据，paramData为空不影响同步；未返回设备不删除，卫星不受影响。重复参数表主键、分页不完整、文件名无效、下载失败或参数无效时整体不提交；全部校验成功后在同一事务入库，提交后刷新运行接口快照。成功响应仍须结合importedParameterCount和skippedTableCount判断实际导入数量。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       responses:
         '200':
@@ -4959,13 +4965,13 @@ paths:
                         description: 基线返回的参数表数量，包含跳过项
                       syncedDeviceCount:
                         type: integer
-                        description: 依据Sheet数量成功导入的设备数
+                        description: 同名Sheet由后表整体覆盖前表，按最终设备名称去重后的导入设备数
                       skippedTableCount:
                         type: integer
                         description: fileUrl缺失或为空而跳过的参数表数；paramData为空不再影响同步
                       importedParameterCount:
                         type: integer
-                        description: 成功导入的遥测参数数
+                        description: 最终生效的遥测参数总数，同名Sheet只统计最后一份的参数
               example:
                 code: 200
                 message: 操作成功

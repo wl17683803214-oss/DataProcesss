@@ -212,6 +212,14 @@ public class GreptimeStore implements AutoCloseable {
     }
 
     /** 按对象把勾选条件归并到各自分表，减少联合查询的分支数量。 */
+    public long countDailyStatistics(Map<String, Object> query) {
+        return execute(mapper -> mapper.countDailyStatistics(query));
+    }
+
+    public List<DailyTelemetryStatisticsRecord> pageDailyStatistics(Map<String, Object> query) {
+        return execute(mapper -> mapper.pageDailyStatistics(query));
+    }
+
     public int calculateDailyStatistics(Timestamp startTime, Timestamp endTime) {
         if (startTime == null || endTime == null || !startTime.before(endTime)) {
             throw new IllegalArgumentException("统计时间范围不正确");

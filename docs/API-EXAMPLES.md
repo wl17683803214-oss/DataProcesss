@@ -1681,7 +1681,9 @@ Authorization: Bearer <登录令牌>
 }
 ```
 
-基线设备接口路径配置项为 `baseline.sso.trial-param-table-list-path`，请求仍使用POST JSON分页，不传额外筛选，兼容最外层及data内的rows/total。按 `fileUrl` 下载原始表格到内存，按 `fileName` 识别文件格式，不读取 `paramData`，不保存下载文件。复用手动导入的前19列固定顺序，跳过首行且不匹配表头名称，第10列为正常值范围，第11列为预警值范围。Excel读取全部非空Sheet，每个Sheet作为一个设备，Sheet名必须为 `通道名称_业务标识`；TXT使用不带扩展名的文件名作为设备名称和编码，并使用同样的名称格式。位宽、遥测名称、遥测代号等必填字段仍校验，缺少校准公式允许留空，公式类型允许为空；指令表不能作为遥测参数导入。跨参数表同名设备报错，避免相互覆盖。fileUrl为空时跳过并保留已有数据，计入skippedTableCount；paramData为空不影响同步。下载或校验失败整批不提交，全部校验成功后事务入库，不删除未返回设备，不修改卫星；提交后刷新运行接口快照。
+基线设备接口路径配置项为 `baseline.sso.trial-param-table-list-path`，请求仍使用POST JSON分页，不传额外筛选，兼容最外层及data内的rows/total。按 `fileUrl` 下载原始表格到内存，按 `fileName` 识别文件格式，不读取 `paramData`，不保存下载文件。复用手动导入的前19列固定顺序，跳过首行且不匹配表头名称，第10列为正常值范围，第11列为预警值范围。Excel读取全部非空Sheet，每个Sheet识别一个设备，Sheet名必须为 `通道名称_业务标识`；TXT使用不带扩展名的文件名作为设备名称和编码，并使用同样的名称格式。位宽、遥测名称、遥测代号等必填字段仍校验，缺少校准公式允许留空，公式类型允许为空；指令表不能作为遥测参数导入。不同表出现同名设备时，按基线分页及每页记录返回顺序，最后一份同名Sheet的全部参数覆盖前表，前表独有参数不保留；每份Sheet内仍要求序号唯一。查询表数统计原始记录，设备数按最终名称去重，参数数仅统计最后生效的集合；同名覆盖不计入跳过数。fileUrl为空时跳过并保留已有数据，计入skippedTableCount；paramData为空不影响同步。下载或校验失败整批不提交，全部校验成功后事务入库，不删除未返回设备，不修改卫星；提交后刷新运行接口快照。
+
+例如：基线依次返回表A和表B，两张表都包含 `测试测量分系统_05040005`，表A有48条参数，表B只有1条参数。最终仅导入表B的1条参数，该设备原有的其余参数被替换；响应统计为 `queriedTableCount=2`、`syncedDeviceCount=1`、`skippedTableCount=0`、`importedParameterCount=1`。
 
 ### `POST /processing/rules/sync-baseline`
 

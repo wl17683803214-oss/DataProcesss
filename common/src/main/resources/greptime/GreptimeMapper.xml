@@ -36,14 +36,37 @@
             PRIMARY KEY (task_id, satellite_code, telemetry_code, telemetry_status)
         ) WITH ('append_mode'='false', 'merge_mode'='last_row', 'ttl'='forever')
     </update>
+    <sql id="dailyStatisticsQueryCondition">
+        <where>
+            <if test="taskId != null and taskId.trim() != ''">AND task_id = #{taskId}</if>
+            <if test="telemetryCode != null and telemetryCode.trim() != ''">AND telemetry_code = #{telemetryCode}</if>
+            <if test="startTime != null and endTime != null">
+                AND stat_date &gt;= #{startTime,jdbcType=TIMESTAMP}
+                AND stat_date &lt; #{endTime,jdbcType=TIMESTAMP}
+            </if>
+            <if test="status != null and status.trim() != ''">AND telemetry_status = #{status}</if>
+        </where>
+    </sql>
+    <select id="countDailyStatistics" resultType="long">
+        SELECT COUNT(*) FROM telemetry_daily_statistics
+        <include refid="dailyStatisticsQueryCondition"/>
+    </select>
+    <select id="pageDailyStatistics" resultType="com.example.common.greptime.DailyTelemetryStatisticsRecord">
+        SELECT task_id, satellite_code, telemetry_code, telemetry_name, telemetry_status,
+               max_value, min_value, avg_value, variance, stat_date AS stat_timestamp
+        FROM telemetry_daily_statistics
+        <include refid="dailyStatisticsQueryCondition"/>
+        ORDER BY stat_date DESC, task_id ASC, satellite_code ASC, telemetry_code ASC, telemetry_status ASC
+        LIMIT #{pageSize} OFFSET #{offset}
+    </select>
     <select id="dailyStatisticsPrimaryKey" resultType="string">
         SELECT column_name FROM information_schema.key_column_usage
         WHERE table_schema = #{databaseName} AND table_name = 'telemetry_daily_statistics'
           AND constraint_name = 'PRIMARY'
         ORDER BY ordinal_position
     </select>
-    <select id="dailyStatistics" resultType="com.example.common.greptime.DailyTelemetryStatistics"
-            lang="com.example.common.greptime.GreptimeTableLanguageDriver">
+    <select id="dailyStatistics" resultType="com.example.common.greptime.DailyTelemetryStatistics">
+        <bind name="tableName" value="@com.example.common.greptime.GreptimeTableRoute@requireTable(tableName)"/>
         SELECT task_id,
                CASE WHEN source_type = 'rpc' THEN source_identity ELSE '' END AS satellite_code,
                telemetry_code, MAX(telemetry_name) AS telemetry_name,
@@ -51,7 +74,7 @@
                MAX(`value`) AS max_value, MIN(`value`) AS min_value,
                AVG(`value`) AS avg_value, VAR_POP(`value`) AS variance,
                COUNT(`value`) AS sample_count
-        FROM __greptime_table__
+        FROM `${tableName}`
         WHERE source_time &gt;= #{startTime,jdbcType=TIMESTAMP}
           AND source_time &lt; #{endTime,jdbcType=TIMESTAMP}
         GROUP BY task_id, CASE WHEN source_type = 'rpc' THEN source_identity ELSE '' END,

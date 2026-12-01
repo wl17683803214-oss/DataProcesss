@@ -335,7 +335,7 @@ RPC字段属性仅包含`field`（标识）、`fieldName`（中文名称）、`v
 
 上传.xls、.xlsx或.txt文件（最大20MB），前端选择type，整份文件使用相同类型。设备和卫星的同步、手动导入统一跳过首行，不匹配表头名称，按前19列固定顺序读取：序号、位宽、遥测名称、遥测代号、公式类型、处理公式、处理参数、小数位数、是否报警、正常值范围、预警值范围、状态跳变信息、相关命令、所属系统、控制波道、合并波道、延时波道、存储遥测、校准公式。正常值范围固定为J列，预警值范围固定为K列；中间空列保留位置，19列之后不参与解析。卫星Excel只读取第一个Sheet作为A表，位宽、遥测名称和遥测代号均空的占位行跳过；设备Excel读取全部非空Sheet，完全空白的Sheet跳过，Excel使用实际页签名称填写code和name。TXT使用制表符分隔，一次表示一个设备卫星，首行至少19列，使用去掉扩展名的文件名填写code和name，自动兼容UTF-8和GBK编码。第19列内容为反斜线时按空校准公式处理；正常值范围或预警值范围仅为横线时按空值处理。每个有效设备卫星至少有一条有效数据，空行忽略，序号不能重复。完整校验后按类型和名称全局匹配，仅替换同名设备卫星的系统和参数并保留设备主键；不同名新增，未上传的设备卫星及配置保留。任意失败整体回滚。业务单元格按文本保存，是否报警和存储遥测空白时为0。返回导入的参数总条数。
 
-`POST /processing/rules/sync-baseline-devices` 使用原有POST JSON分页查询基线设备列表，兼容最外层rows/total和data.rows/data.total。按fileUrl下载原始参数表到内存，用fileName识别格式，随后复用手动设备导入的固定列顺序解析；不读取paramData，也不在服务器目录保存下载文件。Excel每个有效Sheet独立创建设备；设备名称和编码来自完整Sheet名，TXT来自不带扩展名的文件名，仍要求通道名称_业务标识格式。fileUrl缺失或为空时跳过并保留已有参数，计入skippedTableCount；paramData为空不影响同步。分页、重复参数表主键、跨表同名设备、文件名、下载或参数校验失败时整批不提交；全部校验完成后复用已有事务入库并在提交后刷新运行接口快照。成功响应须结合importedParameterCount和skippedTableCount判断实际导入数量。
+`POST /processing/rules/sync-baseline-devices` 使用原有POST JSON分页查询基线设备列表，兼容最外层rows/total和data.rows/data.total。按fileUrl下载原始参数表到内存，用fileName识别格式，随后复用手动设备导入的固定列顺序解析；不读取paramData，也不在服务器目录保存下载文件。Excel每个有效Sheet独立识别设备；设备名称和编码来自完整Sheet名，TXT来自不带扩展名的文件名，仍要求通道名称_业务标识格式。不同参数表的设备名称相同时，按基线分页及每页记录返回顺序，由最后一份同名Sheet整体覆盖前一份参数；前表独有参数也不保留，不追加合并，单份Sheet内仍要求序号唯一。queriedTableCount统计原始参数表数量，syncedDeviceCount按最终生效的设备名称去重，importedParameterCount仅统计最终保留的参数；被同名Sheet覆盖的表不计入skippedTableCount。fileUrl缺失或为空时跳过并保留已有参数，计入skippedTableCount；paramData为空不影响同步。分页、重复参数表主键、文件名、下载或参数校验失败时整批不提交；全部校验完成后复用已有事务入库并在提交后刷新运行接口快照。成功响应须结合importedParameterCount和skippedTableCount判断实际导入数量。
 
 `POST /processing/rules/sync-baseline` 兼容基线响应最外层的rows/total和data.rows/data.total两种分页结构，使用每颗卫星的telemetryUrl下载Excel，不读取satelliteParameterTableUrl。固定读取第一个Sheet作为A表，卫星身份仍按satelliteCode匹配；telemetryName和satelliteParameterTableName不参与选表，留空不影响同步。单颗卫星缺少telemetryUrl、下载失败、文件损坏、无工作表、首表无有效参数或参数校验失败时，跳过该卫星并计入skippedSatelliteCount，记录中文原因，保留已有配置并继续其他卫星。分页完整后仅将有效卫星在同一事务写入；任务、基线分页结构或卫星身份有误时仍整体报错。手动上传的文件校验失败时仍返回错误。
 
@@ -492,6 +492,8 @@ GET /visualization/widgets/{widgetId}/files 的 data.records 增加可空字符�
 - POST /processing/formulas/batch-delete：JSON传codes数组，1到100项；任一编号不存在时整批不删，允许删除被参数配置引用的公式，不查询或修改参数配置，成功后自动提交后台同步。
 
 单脚本64KB、上传包8MB、每批100公式。导入、覆盖及删除成功后自动提交内部配置同步，前端不再提供手动同步或试算操作。源码、统一输入输出、原码字节序及七个可导入示例见[lua-formulas/README.md](lua-formulas/README.md)。脚本输入为原始字节、位宽和有序参数；可选parameterTypes声明number常量或telemetry_raw同帧原码引用，未声明的旧脚本仍按数值解析，formulaDesc仅保留描述，不再执行。
+
+`processParam` 按斜线分隔，解析前忽略末尾最后一个 `/`，例如 `1/0/` 等同于 `1/0`，公式100和109不会再因末尾空项报告第3个数值参数无效。原始参数文本照常保存和返回，仅计算时兼容结束分隔符；中间空数值参数仍报错，例如 `1//0/` 的第2项仍无效，关联遥测参数的位置及必填规则保持不变。
 
 关联公式示例400：导入docs/lua-formulas/400_关联遥测原码相加.lua，将目标参数formulaType设为400、processParam设为TM002/TM003，结果为两项同帧遥测的小端无符号原码之和。两遍处理先取齐原码再算公式，支持引用后面的字段；重复代号取最后一个字段原码。缺少参数、关联代号不存在或原码无效时，当前参数保留BINARY原码并写参数处理失败告警，不补0、不取历史值，其他参数继续。原有100、109、300、301、302、303脚本不需增加声明。
 ## 重复遥测代号支持

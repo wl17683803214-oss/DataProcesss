@@ -2,6 +2,8 @@ package com.example.dataadmin.controller;
 
 import com.example.common.response.ApiResponse;
 import com.example.common.response.PageResult;
+import com.example.common.greptime.DailyTelemetryStatisticsRecord;
+import com.example.dataadmin.service.DailyTelemetryStatisticsQueryService;
 import com.example.dataadmin.dto.processing.ProcessingRuleConfigRequest;
 import com.example.dataadmin.dto.processing.TelemetryParseRuleBatchUpdateRequest;
 import com.example.dataadmin.entity.TelemetryParseRuleConfig;
@@ -33,6 +35,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 
 import javax.validation.Valid;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -44,6 +47,29 @@ import java.util.Map;
 public class DataProcessingController {
 
     private final DataProcessingService processingService;
+    @Autowired
+    private DailyTelemetryStatisticsQueryService dailyTelemetryStatisticsQueryService;
+
+    /** 手动触发每日遥测统计，未传日期时统计昨日。 */
+    @PostMapping("/telemetry/daily-statistics/trigger")
+    public ApiResponse<Map<String, Object>> triggerDailyStatistics(
+            @RequestParam(value = "date", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return ApiResponse.success(dailyTelemetryStatisticsQueryService.calculate(date));
+    }
+
+    /** 按任务、遥测代号、状态及日期分页查询每日统计结果。 */
+    @GetMapping("/telemetry/daily-statistics")
+    public ApiResponse<PageResult<DailyTelemetryStatisticsRecord>> pageDailyStatistics(
+            @RequestParam(value = "taskId", required = false) String taskId,
+            @RequestParam(value = "telemetryCode", required = false) String telemetryCode,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(value = "pagenum", defaultValue = "1") int pageNum,
+            @RequestParam(value = "pagesize", defaultValue = "10") int pageSize) {
+        return ApiResponse.success(dailyTelemetryStatisticsQueryService.page(
+                taskId, telemetryCode, status, date, pageNum, pageSize));
+    }
     /** 基线卫星参数同步服务。 */
     @Autowired
     private BaselineSatelliteSyncService baselineSatelliteSyncService;

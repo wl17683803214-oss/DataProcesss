@@ -232,6 +232,10 @@ public final class LuaFormulaEngine {
         if (configuration.length() > 8192) {
             return new PreparedParameters(compiled, null, "处理参数超过8192个字符");
         }
+        // 末尾最后一个斜线仅作为结束分隔符，中间空项仍保留位置并按原规则校验。
+        if (configuration.endsWith("/")) {
+            configuration = configuration.substring(0, configuration.length() - 1);
+        }
         String[] values = configuration.isEmpty() ? new String[0] : configuration.split("/", -1);
         if (values.length > 256) {
             return new PreparedParameters(compiled, null, "处理参数不能超过256个");
