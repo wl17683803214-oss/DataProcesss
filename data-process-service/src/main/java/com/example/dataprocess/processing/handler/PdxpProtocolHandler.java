@@ -243,7 +243,7 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             // 第一步：复用既有固定协议解析器，只组装约定的五个消息字段。
             CommandExecResultMsg message = CommandResponseParser.parse(packet);
             // 第二步：发送任务被接受后累计一次帧级处理量，与遥测异步统计口径一致。
-            if (resultDispatcher.submitCommandResponse(config, message, packet.getSequenceNumber())) {
+            if (resultDispatcher.submitCommandResponse(config, message, packet)) {
                 statistics.recordFrameProcessing(config.getTaskId(), config.getInterfaceId());
             }
         } catch (Exception exception) {

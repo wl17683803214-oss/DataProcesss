@@ -5,7 +5,9 @@ public enum TelemetrySourceType {
     /** 本地参数计算来源。 */
     LOCAL("local", "本地"),
     /** 远程处理结果来源。 */
-    RPC("rpc", "远程");
+    RPC("rpc", "远程"),
+    /** 指令响应整帧的实时缓存来源。 */
+    COMMAND_RESPONSE("command_response", "指令响应");
 
     /** 持久化编码。 */
     private final String value;

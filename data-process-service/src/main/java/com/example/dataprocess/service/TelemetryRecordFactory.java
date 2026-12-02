@@ -54,6 +54,16 @@ public final class TelemetryRecordFactory {
         return new TelemetryRealtimeEvent(frame, Collections.emptyList());
     }
 
+    /** 将解析成功的指令响应组装为仅用于实时展示的正常帧。 */
+    public static TelemetryRealtimeEvent commandResponse(CollectInterfaceRuntimeConfig config,
+            String satelliteCode, byte[] rawFrame, Timestamp writeTime) {
+        // 使用报文卫星代号展示来源。协议没有通道名称，沿用空串约定。
+        TelemetryFrameRecord frame = frame(config, writeTime, TelemetrySourceType.COMMAND_RESPONSE,
+                satelliteCode, null, satelliteCode, null, rawFrame, TelemetryFrameStatus.NORMAL);
+        // 指令响应没有遥测参数，复用正常帧缓存和推送链路。
+        return new TelemetryRealtimeEvent(frame, Collections.emptyList());
+    }
+
     /** 从解析结果组装帧和参数，实时展示省略参数原码。 */
     public static TelemetryRealtimeEvent processed(CollectInterfaceRuntimeConfig config,
             TelemetryMessage message, byte[] rawFrame, Timestamp writeTime, boolean includeParameterRaw) {
@@ -129,7 +139,7 @@ public final class TelemetryRecordFactory {
         return new TelemetryRealtimeEvent(frame, rows);
     }
 
-    /** 整帧统一保存本次入库时间和完整二进制原码。 */
+    /** 整帧统一保留处理或入库时间和完整二进制原码。 */
     private static TelemetryFrameRecord frame(CollectInterfaceRuntimeConfig config, Timestamp writeTime,
             TelemetrySourceType source, String identity, TelemetryType type,
             String deviceName, String channelName, byte[] raw, TelemetryFrameStatus status) {
@@ -139,7 +149,7 @@ public final class TelemetryRecordFactory {
         frame.setInterfaceId(config.getInterfaceId());
         frame.setSourceType(source.getValue());
         frame.setSourceIdentity(identity);
-        frame.setTelemetryType(type.name());
+        frame.setTelemetryType(type == null ? null : type.name());
         frame.setDeviceSatelliteName(text(deviceName));
         frame.setChannelName(text(channelName));
         frame.setRaw(raw);

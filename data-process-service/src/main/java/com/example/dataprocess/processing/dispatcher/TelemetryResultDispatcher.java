@@ -188,12 +188,20 @@ public class TelemetryResultDispatcher {
                 });
     }
 
-    /** 指令响应只提交消息任务，提交成功后由调用方按帧累计处理统计。 */
+    /** 指令响应分别提交实时缓存和消息任务，返回值沿用消息入队统计口径。 */
     public boolean submitCommandResponse(CollectInterfaceRuntimeConfig config,
-            CommandExecResultMsg message, long sequenceNumber) {
+            CommandExecResultMsg message, PdxpParser.PdxpPacket packet) {
         // 第一步：固定接口身份，确保排队期间配置切换不改变消息所属上下文。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        // 第二步：指令响应复用同一接口的包序号缓冲和有序发送规则。
+        // 第二步：解析成功后按接口缓存完整报文，组装放到实时写入线程。
+        if (realtimeWriter != null) {
+            Timestamp processTime = new Timestamp(System.currentTimeMillis());
+            realtimeWriter.offer(0, packet.getRawPacketLength(),
+                    () -> TelemetryRecordFactory.commandResponse(snapshot, message.getSatCode(),
+                            packet.getRawPacket(), processTime));
+        }
+        // 第三步：消息独立入队，继续按接口重排并有序发送。
+        long sequenceNumber = packet.getSequenceNumber();
         return submitMessage(snapshot, sequenceNumber, message.getSerializedSize(),
                 "指令响应消息发送", () ->
                         commandResponseMessageService.send(message,

@@ -3898,6 +3898,7 @@ paths:
         使用原生 WebSocket 连接该地址，握手成功后首条文本消息发送订阅 JSON，令牌放在 accessToken 字段。
         一条连接订阅一个任务和页面范围。stream 为 processed、curve、normal 或 abnormal。
         normal 和 abnormal 必传正整数 interfaceId，分别接收指定接口的正常帧与异常帧。
+        指令响应解析成功后加入对应接口的 normal 快照和增量。设备卫星名称显示报文卫星代号，设备卫星主键为空，通道名称为空串。指令响应仅供实时展示，历史查询不返回。
         processed 先发勾选参数缓存快照，随后发送最新值。curve 先通过历史曲线接口加载，连接后逐点推送数值。
         首包 type 为 snapshot，complete 为 true 时快照完整，后续 type 为 delta。sequence 按连接递增。
         帧消息包含 frameId、frameOrder、expiresAt 和 cachedBytes，前端按 frameOrder 倒序最多展示 100 条，并按 frameCapacityBytes 和 expiresAt 清理。
