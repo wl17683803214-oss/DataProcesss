@@ -23,6 +23,11 @@ class DailyTelemetryStatisticsTest {
         first.telemetryStatus = "A";
         second.telemetryStatus = "B";
         assertNotEquals(first.key(), second.key());
+        second.telemetryStatus = first.telemetryStatus;
+        second.stateIndex = first.stateIndex + 1;
+        assertNotEquals(first.key(), second.key());
+        second.stateIndex = first.stateIndex;
+        assertEquals(first.key(), second.key());
     }
 
     private DailyTelemetryStatistics row(long count, double min, double max, double avg, double variance) {

@@ -10,6 +10,7 @@ public class DailyTelemetryStatisticsRecord {
     public String telemetryCode;
     public String telemetryName;
     public String telemetryStatus;
+    public int stateIndex;
     public Double maxValue;
     public Double minValue;
     public Double avgValue;

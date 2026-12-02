@@ -3863,7 +3863,7 @@ paths:
           schema: {type: string}
         - name: status
           in: query
-          description: 遥测状态，不传查询全部状态
+          description: 遥测状态名称（state_name），不传查询全部状态
           schema: {type: string}
         - name: startTime
           in: query
@@ -3908,12 +3908,50 @@ paths:
                             satelliteCode: {type: string, description: 卫星代号，设备数据为空串}
                             telemetryCode: {type: string, description: 遥测代号}
                             telemetryName: {type: string, description: 遥测名称}
-                            telemetryStatus: {type: string, description: 遥测状态}
+                            telemetryStatus: {type: string, description: 遥测状态名称}
+                            stateIndex: {type: integer, description: 遥测状态索引，缺失为 -1}
                             statDate: {type: string, format: date, description: 统计日期}
                             maxValue: {type: number, format: double, nullable: true, description: 最大值}
                             minValue: {type: number, format: double, nullable: true, description: 最小值}
                             avgValue: {type: number, format: double, nullable: true, description: 平均值}
                             variance: {type: number, format: double, nullable: true, description: 方差}
+  /processing/telemetry/daily-statistics/trigger:
+    post:
+      tags: [数据处理]
+      summary: 手动触发每日遥测统计
+      description: 按指定统计日期同步计算并写入 GreptimeDB 每日统计表；不传日期默认统计昨日，不允许未来日期。需要登录鉴权，不受自动统计开关限制。
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: 统计日期，不传默认昨日
+          schema: {type: string, format: date}
+          example: '2026-12-01'
+      responses:
+        '200':
+          description: 统计成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: integer, description: 响应状态码}
+                  message: {type: string, description: 响应信息}
+                  data:
+                    type: object
+                    properties:
+                      statDate: {type: string, format: date, description: 实际统计日期}
+                      count: {type: integer, description: 本次生成的统计记录数}
+              example:
+                code: 200
+                message: 操作成功
+                data:
+                  statDate: '2026-12-01'
+                  count: 1000
+        '400':
+          description: 日期格式错误或统计日期晚于今天
+        '401':
+          description: 未登录或登录失效
   /processing/overview:
     get:
       tags:

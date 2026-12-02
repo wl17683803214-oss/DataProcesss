@@ -225,10 +225,10 @@ public class GreptimeStore implements AutoCloseable {
             throw new IllegalArgumentException("统计时间范围不正确");
         }
         List<String> primaryKey = execute(mapper -> mapper.dailyStatisticsPrimaryKey(databaseName));
-        if (!primaryKey.equals(Arrays.asList("task_id", "satellite_code", "telemetry_code", "telemetry_status"))) {
+        if (!primaryKey.equals(Arrays.asList("task_id", "satellite_code", "telemetry_code", "state_index", "telemetry_status"))) {
             throw new IllegalStateException("每日统计表主键不正确，请先迁移旧表，避免不同状态的结果互相覆盖");
         }
-        Map<List<String>, DailyTelemetryStatistics> merged = new LinkedHashMap<>();
+        Map<List<Object>, DailyTelemetryStatistics> merged = new LinkedHashMap<>();
         for (String table : execute(mapper -> mapper.shardTables(databaseName))) {
             if (!GreptimeTableRoute.isShardTable(table) || !table.startsWith("telemetry_parameter_")) {
                 continue;

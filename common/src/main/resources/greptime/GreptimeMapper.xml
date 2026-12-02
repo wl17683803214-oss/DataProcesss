@@ -30,10 +30,11 @@
             min_value DOUBLE COMMENT '最小值',
             avg_value DOUBLE COMMENT '平均值',
             variance DOUBLE COMMENT '方差',
-            telemetry_status STRING NOT NULL DEFAULT '' COMMENT '遥测状态类型',
+            state_index INT NOT NULL DEFAULT -1 COMMENT '遥测状态索引',
+            telemetry_status STRING NOT NULL DEFAULT '' COMMENT '遥测状态名称',
             created_at TIMESTAMP(3) COMMENT '统计结果生成时间',
             TIME INDEX (stat_date),
-            PRIMARY KEY (task_id, satellite_code, telemetry_code, telemetry_status)
+            PRIMARY KEY (task_id, satellite_code, telemetry_code, state_index, telemetry_status)
         ) WITH ('append_mode'='false', 'merge_mode'='last_row', 'ttl'='forever')
     </update>
     <sql id="dailyStatisticsQueryCondition">
@@ -54,11 +55,11 @@
         <include refid="dailyStatisticsQueryCondition"/>
     </select>
     <select id="pageDailyStatistics" resultType="com.example.common.greptime.DailyTelemetryStatisticsRecord">
-        SELECT task_id, satellite_code, telemetry_code, telemetry_name, telemetry_status,
+        SELECT task_id, satellite_code, telemetry_code, telemetry_name, state_index, telemetry_status,
                max_value, min_value, avg_value, variance, stat_date AS stat_timestamp
         FROM telemetry_daily_statistics
         <include refid="dailyStatisticsQueryCondition"/>
-        ORDER BY stat_date DESC, task_id ASC, satellite_code ASC, telemetry_code ASC, telemetry_status ASC
+        ORDER BY stat_date DESC, task_id ASC, satellite_code ASC, telemetry_code ASC, state_index ASC, telemetry_status ASC
         LIMIT #{pageSize} OFFSET #{offset}
     </select>
     <select id="dailyStatisticsPrimaryKey" resultType="string">
@@ -72,7 +73,8 @@
         SELECT task_id,
                CASE WHEN source_type = 'rpc' THEN source_identity ELSE '' END AS satellite_code,
                telemetry_code, MAX(telemetry_name) AS telemetry_name,
-               COALESCE(state_type, '') AS telemetry_status,
+               COALESCE(state_index, -1) AS state_index,
+               COALESCE(state_name, '') AS telemetry_status,
                MAX(`value`) AS max_value, MIN(`value`) AS min_value,
                AVG(`value`) AS avg_value, VAR_POP(`value`) AS variance,
                COUNT(`value`) AS sample_count
@@ -80,18 +82,18 @@
         WHERE source_time &gt;= #{startTime,jdbcType=TIMESTAMP}
           AND source_time &lt; #{endTime,jdbcType=TIMESTAMP}
         GROUP BY task_id, CASE WHEN source_type = 'rpc' THEN source_identity ELSE '' END,
-                 telemetry_code, COALESCE(state_type, '')
+                 telemetry_code, COALESCE(state_index, -1), COALESCE(state_name, '')
     </select>
     <insert id="insertDailyStatistics">
         INSERT INTO telemetry_daily_statistics
             (stat_date, task_id, satellite_code, telemetry_code, telemetry_name,
-             max_value, min_value, avg_value, variance, telemetry_status, created_at)
+             max_value, min_value, avg_value, variance, state_index, telemetry_status, created_at)
         VALUES
         <foreach collection="rows" item="row" separator=",">
             (#{statDate,jdbcType=TIMESTAMP}, #{row.taskId}, #{row.satelliteCode}, #{row.telemetryCode},
              #{row.telemetryName,jdbcType=VARCHAR}, #{row.maxValue,jdbcType=DOUBLE},
              #{row.minValue,jdbcType=DOUBLE}, #{row.avgValue,jdbcType=DOUBLE},
-             #{row.variance,jdbcType=DOUBLE}, #{row.telemetryStatus}, #{createdAt,jdbcType=TIMESTAMP})
+             #{row.variance,jdbcType=DOUBLE}, #{row.stateIndex}, #{row.telemetryStatus}, #{createdAt,jdbcType=TIMESTAMP})
         </foreach>
     </insert>
     <insert id="registerTables">

@@ -5,6 +5,8 @@
 
 ## 1. 每日遥测统计分页查询
 
+统计维度为统计日期、任务ID、卫星代号、遥测代号、原始参数 `state_index` 和 `state_name`。`telemetry_status` 存储状态名称，不再存储 `state_type`。旧统计表需保留备份并按新结构重新建表，再补算历史日期。
+
 - 请求方式：GET
 - 请求地址：`/processing/telemetry/daily-statistics`
 - 参数位置：Query
@@ -16,7 +18,7 @@
 |---|---|---|---|
 | taskId | String | 否 | 任务ID，不传查询全部任务 |
 | telemetryCode | String | 否 | 遥测代号，不传查询全部遥测参数 |
-| status | String | 否 | 遥测状态；不传查询全部状态 |
+| status | String | 否 | 遥测状态名称（state_name）；不传查询全部状态 |
 | startTime | String | 否 | 开始日期，格式 yyyy-MM-dd，包含当天；不传则不限下界 |
 | endTime | String | 否 | 结束日期，格式 yyyy-MM-dd，包含当天；不传则不限上界 |
 | pagenum | Integer | 否 | 页码，默认1，必须大于0 |
@@ -45,6 +47,7 @@ GET /processing/telemetry/daily-statistics?taskId=728101&telemetryCode=TM001&sta
         "telemetryCode": "TM001",
         "telemetryName": "温度",
         "telemetryStatus": "A",
+        "stateIndex": 0,
         "statDate": "2026-11-29",
         "maxValue": 100.0,
         "minValue": 80.0,
@@ -70,7 +73,8 @@ GET /processing/telemetry/daily-statistics?taskId=728101&telemetryCode=TM001&sta
 | records[].satelliteCode | String | 卫星代号，设备数据为空字符串 |
 | records[].telemetryCode | String | 遥测代号 |
 | records[].telemetryName | String | 遥测名称 |
-| records[].telemetryStatus | String | 遥测状态，对应原始参数 state_type |
+| records[].telemetryStatus | String | 遥测状态名称，对应原始参数 state_name |
+| records[].stateIndex | Integer | 遥测状态索引，对应 state_index；缺失为 -1 |
 | records[].statDate | String | 统计日期，yyyy-MM-dd |
 | records[].maxValue | Double | 最大值 |
 | records[].minValue | Double | 最小值 |
