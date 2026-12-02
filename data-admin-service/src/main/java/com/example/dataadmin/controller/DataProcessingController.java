@@ -64,11 +64,12 @@ public class DataProcessingController {
             @RequestParam(value = "taskId", required = false) String taskId,
             @RequestParam(value = "telemetryCode", required = false) String telemetryCode,
             @RequestParam(value = "status", required = false) String status,
-            @RequestParam(value = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(value = "startTime", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startTime,
+            @RequestParam(value = "endTime", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endTime,
             @RequestParam(value = "pagenum", defaultValue = "1") int pageNum,
             @RequestParam(value = "pagesize", defaultValue = "10") int pageSize) {
         return ApiResponse.success(dailyTelemetryStatisticsQueryService.page(
-                taskId, telemetryCode, status, date, pageNum, pageSize));
+                taskId, telemetryCode, status, startTime, endTime, pageNum, pageSize));
     }
     /** 基线卫星参数同步服务。 */
     @Autowired

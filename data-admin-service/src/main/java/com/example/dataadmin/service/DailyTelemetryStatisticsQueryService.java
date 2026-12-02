@@ -43,7 +43,10 @@ public class DailyTelemetryStatisticsQueryService {
     }
 
     public PageResult<DailyTelemetryStatisticsRecord> page(String taskId, String telemetryCode,
-            String status, LocalDate date, int pageNum, int pageSize) {
+            String status, LocalDate startTime, LocalDate endTime, int pageNum, int pageSize) {
+        if (startTime != null && endTime != null && startTime.isAfter(endTime)) {
+            throw new IllegalArgumentException("开始日期不能晚于结束日期");
+        }
         if (pageNum < 1 || pageSize < 1) {
             throw new IllegalArgumentException("pagenum和pagesize必须大于0");
         }
@@ -51,9 +54,11 @@ public class DailyTelemetryStatisticsQueryService {
         query.put("taskId", taskId);
         query.put("telemetryCode", telemetryCode);
         query.put("status", status);
-        if (date != null) {
-            query.put("startTime", Timestamp.from(date.atStartOfDay(zone).toInstant()));
-            query.put("endTime", Timestamp.from(date.plusDays(1).atStartOfDay(zone).toInstant()));
+        if (startTime != null) {
+            query.put("startTime", Timestamp.from(startTime.atStartOfDay(zone).toInstant()));
+        }
+        if (endTime != null) {
+            query.put("endTime", Timestamp.from(endTime.plusDays(1).atStartOfDay(zone).toInstant()));
         }
         query.put("pageSize", pageSize);
         long offset = (pageNum - 1L) * pageSize;

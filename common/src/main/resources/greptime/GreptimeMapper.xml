@@ -40,8 +40,10 @@
         <where>
             <if test="taskId != null and taskId.trim() != ''">AND task_id = #{taskId}</if>
             <if test="telemetryCode != null and telemetryCode.trim() != ''">AND telemetry_code = #{telemetryCode}</if>
-            <if test="startTime != null and endTime != null">
+            <if test="startTime != null">
                 AND stat_date &gt;= #{startTime,jdbcType=TIMESTAMP}
+            </if>
+            <if test="endTime != null">
                 AND stat_date &lt; #{endTime,jdbcType=TIMESTAMP}
             </if>
             <if test="status != null and status.trim() != ''">AND telemetry_status = #{status}</if>

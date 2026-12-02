@@ -28,6 +28,7 @@ auth:
     - /auth/login
     - /auth/sso/login
     - /integration/menu-config
+    - /processing/telemetry/daily-statistics
     - /v3/api-docs/**
     - /swagger-ui.html
     - /swagger-ui/**

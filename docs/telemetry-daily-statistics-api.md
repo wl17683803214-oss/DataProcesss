@@ -1,7 +1,7 @@
 # 每日遥测统计接口文档
 
 所属服务：`data-admin-service`  
-更新时间：2026-11-30
+更新时间：2026-12-02
 
 ## 1. 每日遥测统计分页查询
 
@@ -17,14 +17,15 @@
 | taskId | String | 否 | 任务ID，不传查询全部任务 |
 | telemetryCode | String | 否 | 遥测代号，不传查询全部遥测参数 |
 | status | String | 否 | 遥测状态；不传查询全部状态 |
-| date | String | 否 | 统计日期，格式 yyyy-MM-dd，不传查询全部日期 |
+| startTime | String | 否 | 开始日期，格式 yyyy-MM-dd，包含当天；不传则不限下界 |
+| endTime | String | 否 | 结束日期，格式 yyyy-MM-dd，包含当天；不传则不限上界 |
 | pagenum | Integer | 否 | 页码，默认1，必须大于0 |
 | pagesize | Integer | 否 | 每页条数，默认10，必须大于0 |
 
 ### 请求示例
 
 ```http
-GET /processing/telemetry/daily-statistics?taskId=728101&telemetryCode=TM001&status=A&date=2026-11-29&pagenum=1&pagesize=10
+GET /processing/telemetry/daily-statistics?taskId=728101&telemetryCode=TM001&status=A&startTime=2026-11-01&endTime=2026-11-29&pagenum=1&pagesize=10
 ```
 
 ### 响应示例
