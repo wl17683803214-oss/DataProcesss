@@ -106,15 +106,7 @@ public final class PdxpParser {
     public static List<PdxpPacket> parseTransportUdp(byte[] udpData,
             int transportHeaderLength) throws IOException {
         // 第一步：校验配置长度和报文实际长度，使用长整数避免相加溢出。
-        if (transportHeaderLength < 0) {
-            throw new IllegalArgumentException("传输头字节数不能为负数");
-        }
-        if (udpData == null
-                || udpData.length < (long) transportHeaderLength + HEADER_LENGTH) {
-            throw new IllegalArgumentException("PDXP报文长度不足，传输头配置字节数："
-                    + transportHeaderLength + "，PDXP包头字节数：" + HEADER_LENGTH
-                    + "，实际报文字节数：" + (udpData == null ? 0 : udpData.length));
-        }
+        validateTransportUdpLength(udpData, transportHeaderLength);
 
         // 第二步：按实际配置保留传输头；长度为零时得到空数组，不跳过任何字节。
         byte[] transportHeader = Arrays.copyOfRange(
@@ -131,6 +123,51 @@ public final class PdxpParser {
                     transportHeader));
         }
         return Collections.unmodifiableList(transportedPackets);
+    }
+
+    /** 按固定32字节包头及数据域长度拆包，包头字段按原值读取。 */
+    public static List<PdxpPacket> parseTransportUdpByLength(byte[] udpData,
+            int transportHeaderLength) {
+        // 第一步：共享传输头和最小报文长度检查，保证读取固定偏移安全。
+        validateTransportUdpLength(udpData, transportHeaderLength);
+        byte[] transportHeader = Arrays.copyOfRange(udpData, 0, transportHeaderLength);
+        List<PdxpPacket> packets = new ArrayList<PdxpPacket>();
+
+        // 第二步：按每个包声明的长度顺序前进，支持一个UDP报文中的多个完整包。
+        int offset = transportHeaderLength;
+        while (offset < udpData.length) {
+            int remaining = udpData.length - offset;
+            if (remaining < HEADER_LENGTH) {
+                throw new IllegalArgumentException("PDXP包头不完整，剩余字节数：" + remaining);
+            }
+            int dataLength = readUnsignedShort(udpData, offset + 30);
+            if (dataLength > remaining - HEADER_LENGTH) {
+                throw new IllegalArgumentException("PDXP数据域不完整，声明字节数："
+                        + dataLength + "，剩余字节数：" + (remaining - HEADER_LENGTH));
+            }
+
+            // 第三步：读取原始字段并保留传输头，按实际边界切出数据域。
+            int packetEnd = offset + HEADER_LENGTH + dataLength;
+            byte[] header = Arrays.copyOfRange(udpData, offset, offset + HEADER_LENGTH);
+            byte[] data = Arrays.copyOfRange(udpData, offset + HEADER_LENGTH, packetEnd);
+            packets.add(readPacket(header, data).withTransportHeader(transportHeader));
+            offset = packetEnd;
+        }
+        return Collections.unmodifiableList(packets);
+    }
+
+    /** 校验传输头配置及固定包头的可读长度。 */
+    private static void validateTransportUdpLength(byte[] udpData, int transportHeaderLength) {
+        // 配置必须能形成有效切片，长度计算使用长整数防止溢出。
+        if (transportHeaderLength < 0) {
+            throw new IllegalArgumentException("传输头字节数不能为负数");
+        }
+        if (udpData == null
+                || udpData.length < (long) transportHeaderLength + HEADER_LENGTH) {
+            throw new IllegalArgumentException("PDXP报文长度不足，传输头配置字节数："
+                    + transportHeaderLength + "，PDXP包头字节数：" + HEADER_LENGTH
+                    + "，实际报文字节数：" + (udpData == null ? 0 : udpData.length));
+        }
     }
 
     /**
@@ -794,13 +831,7 @@ public final class PdxpParser {
             }
         }
 
-        // 按协议规定的小端字节序读取所有数值字段。
-        int missionId = readUnsignedShort(header, 1);
-        long sourceId = readUnsignedInt(header, 3);
-        long destinationId = readUnsignedInt(header, 7);
-        long dataId = readUnsignedInt(header, 11);
-        long sequenceNumber = readUnsignedInt(header, 15);
-        int flagValue = header[19] & 0xFF;
+        // 读取需要校验的日期和当日时标。
         int dateDays = readUnsignedShort(header, 24);
         long timeUnits = readUnsignedInt(header, 26);
 
@@ -814,17 +845,23 @@ public final class PdxpParser {
             throw new IOException("PDXP 发送时标超出当日有效范围：" + timeUnits);
         }
 
-        // 构造包含原始值和便捷解释方法的不可变数据包。
+        // 包头内容校验完成后，复用固定字段读取逻辑构造数据包。
+        return readPacket(header, data);
+    }
+
+    /** 按小端及固定偏移读取包头原始字段，供不同接收方式复用。 */
+    private static PdxpPacket readPacket(byte[] header, byte[] data) {
+        // 读取所有字段并保留原始包，内容验证由上层选择的解析入口负责。
         return new PdxpPacket(
                 header[0] & 0xFF,
-                missionId,
-                sourceId,
-                destinationId,
-                dataId,
-                sequenceNumber,
-                new ProcessingFlag(flagValue),
-                dateDays,
-                timeUnits,
+                readUnsignedShort(header, 1),
+                readUnsignedInt(header, 3),
+                readUnsignedInt(header, 7),
+                readUnsignedInt(header, 11),
+                readUnsignedInt(header, 15),
+                new ProcessingFlag(header[19] & 0xFF),
+                readUnsignedShort(header, 24),
+                readUnsignedInt(header, 26),
                 header,
                 data);
     }
@@ -978,7 +1015,7 @@ public final class PdxpParser {
         /** 包头和数据域组成的完整PDXP原始包。 */
         private final byte[] rawPacket;
 
-        /** 保存所有已经校验的协议字段。 */
+        /** 保存按固定位置读取的协议字段。 */
         private PdxpPacket(
                 int versionByte,
                 int missionId,
@@ -996,7 +1033,7 @@ public final class PdxpParser {
                     new byte[0], header, data);
         }
 
-        /** 保存传输头以及所有已经校验的PDXP协议字段。 */
+        /** 保存传输头以及按固定位置读取的PDXP协议字段。 */
         private PdxpPacket(
                 int versionByte,
                 int missionId,

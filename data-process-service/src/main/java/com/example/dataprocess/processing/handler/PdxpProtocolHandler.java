@@ -191,9 +191,15 @@ public class PdxpProtocolHandler implements ProtocolHandler {
         long parseStart = queuedAt == 0L ? 0L : System.nanoTime();
         List<PdxpParser.PdxpPacket> packets;
         try {
-            // 数据处理线程按接口模式拆帧，TCP接收端已完成定界及反转义。
-            packets = PdxpParser.parseTransportUdp(datagram.getData(),
-                    transportHeaderLength(datagram.getInterfaceConfig()));
+            // 指令响应由接口类型确定，仅按固定包头及长度字段拆包。
+            int headerLength = transportHeaderLength(datagram.getInterfaceConfig());
+            if (CollectionDataType.require(datagram.getInterfaceConfig().getRpcEnabled())
+                    == CollectionDataType.COMMAND_RESPONSE) {
+                packets = PdxpParser.parseTransportUdpByLength(datagram.getData(), headerLength);
+            } else {
+                // 设备和卫星复用通用PDXP解析入口，TCP已完成定界及反转义。
+                packets = PdxpParser.parseTransportUdp(datagram.getData(), headerLength);
+            }
         } catch (Exception exception) {
             alarm(datagram.getInterfaceConfig(), com.example.common.enums.DataAlarmType.PACKET_PARSE,
                     "报文长度：" + datagram.getData().length + "；解析失败：" + exception.getMessage());

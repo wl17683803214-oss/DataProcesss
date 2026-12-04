@@ -16,10 +16,6 @@ import java.time.ZoneOffset;
 /** 将PDXP原始指令响应数据域转换为单指令执行结果消息。 */
 public final class CommandResponseParser {
 
-    /** 指令响应协议规定的业务标识。 */
-    public static final long RESPONSE_DATA_ID = 0x04010001L;
-    /** 协议指定的发送方和接收方地址。 */
-    private static final long RESPONSE_SYSTEM_ID = 0x00000006L;
     /** 积日和当日时标使用北京时间解释。 */
     private static final ZoneOffset SEND_TIME_OFFSET = ZoneOffset.ofHours(8);
 
@@ -27,21 +23,11 @@ public final class CommandResponseParser {
     private CommandResponseParser() {
     }
 
-    /** 识别指令响应业务标识，其他业务报文由接收入口跳过。 */
-    public static boolean supports(PdxpParser.PdxpPacket packet) {
-        return packet != null && packet.getDataId() == RESPONSE_DATA_ID;
-    }
-
     /** 按协议顺序读取数据域，只为约定的五个消息字段赋值。 */
     public static CommandExecResultMsg parse(PdxpParser.PdxpPacket packet) {
-        // 第一步：校验响应业务标识和协议约定的固定包头字段。
-        if (!supports(packet)) {
-            throw new IllegalArgumentException("收到的报文不是指令响应业务报文");
-        }
-        if (packet.getVersionByte() != 0x80
-                || packet.getSourceId() != RESPONSE_SYSTEM_ID
-                || packet.getDestinationId() != RESPONSE_SYSTEM_ID) {
-            throw new IllegalArgumentException("指令响应版本、信源或信宿不符合协议");
+        // 第一步：接口类型已经确定业务含义，只检查解析对象是否存在。
+        if (packet == null) {
+            throw new IllegalArgumentException("指令响应协议包不能为空");
         }
 
         // 第二步：沿用PDXP小端规则，先按两字节长度读取完整指令标识。
