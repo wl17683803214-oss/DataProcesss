@@ -11,11 +11,17 @@
         </choose>
     </sql>
 
+    <!-- 设备导出和回查使用完整页签名，以兼容旧文件并区分共用BID的设备。 -->
+    <sql id="portableDeviceCode">
+        case when device.type = '2' and position('_' in device.name) = 0 and device.name != device.code
+             then concat(device.name, '_', device.code) else device.code end
+    </sql>
+
     <!-- 左连接保留失效勾选，交给业务层明确报错，避免导出时静默漏项。 -->
     <select id="findSelectedParameters" resultType="com.example.dataadmin.entity.VisualizationParameterRecord">
         select widget.id as widget_id, rule_config.id as parse_rule_id,
                device.id as device_satellite_id, device.type as device_type,
-               device.code as device_code, device.name as device_name,
+               <include refid="portableDeviceCode"/> as device_code, device.name as device_name,
                selection.telemetry_code, rule_config.telemetry_name,
                rule_config.system_name as system_path
         from monitor_dashboard_widget widget
@@ -55,7 +61,8 @@
     <!-- 全局配置及查询不按试验任务隔离，保留主键与业务范围约束。 -->
     <select id="findParameterMatches" resultType="com.example.dataadmin.entity.VisualizationParameterRecord">
         select rule_config.id as parse_rule_id, device.id as device_satellite_id,
-               device.type as device_type, device.code as device_code, device.name as device_name,
+               device.type as device_type, <include refid="portableDeviceCode"/> as device_code,
+               device.name as device_name,
                rule_config.telemetry_code, rule_config.telemetry_name, rule_config.system_name as system_path
         from telemetry_parse_rule_config rule_config
         inner join device_satellite device
@@ -67,7 +74,8 @@
 
                 and
                 <foreach collection="parameters" item="parameter" open="(" separator="or" close=")">
-                    (device.type = #{parameter.deviceType} and device.code = #{parameter.deviceCode}
+                    (device.type = #{parameter.deviceType}
+                     and <include refid="portableDeviceCode"/> = #{parameter.deviceCode}
                      and rule_config.telemetry_code = #{parameter.telemetryCode})
                 </foreach>
             </when>

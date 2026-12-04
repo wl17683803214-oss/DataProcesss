@@ -1,6 +1,8 @@
 package com.example.dataadmin.service.impl;
 
 import com.example.common.enums.CollectionDataType;
+import com.example.common.enums.DevicePayloadFormat;
+import com.example.common.enums.TelemetryHeaderPosition;
 import com.example.common.response.PageResult;
 import com.example.dataadmin.config.HttpCollectionProperties;
 import com.example.dataadmin.dto.collection.InterfaceQueryRequest;
@@ -306,6 +308,9 @@ public class DataCollectionServiceImpl implements DataCollectionService {
                 validateHttpProtocol(current.getTaskId(), current.getTransferProtocol(),
                         current.getProtocolConfigId());
             }
+            if (DevicePayloadFormat.JSON.getValue().equals(current.getDevicePayloadFormat())) {
+                validateJsonRouting(getProtocolEntity(current.getProtocolConfigId()));
+            }
             current.setEnabled(enabled);
             validateEnabledEndpointAvailable(current);
         }
@@ -459,6 +464,17 @@ public class DataCollectionServiceImpl implements DataCollectionService {
         // HTTP和文件交换沿用设备编码，其他接口保存三种采集数据类型。
         config.setRpcEnabled(httpInterface || fepProtocol || request.getRpcEnabled() == null
                 ? 0 : request.getRpcEnabled());
+        // 设备PDXP接口保存数据域格式，历史请求沿用原码。
+        if (BusinessEnums.TransferProtocol.PDXP.getValue().equals(config.getTransferProtocol())
+                && CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.DEVICE) {
+            config.setDevicePayloadFormat(DevicePayloadFormat.require(request.getDevicePayloadFormat()).getValue());
+        }
+        // 仅卫星PDXP接口保存帧头位置，省略时使用历史布局。
+        if (BusinessEnums.TransferProtocol.PDXP.getValue().equals(config.getTransferProtocol())
+                && CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE) {
+            config.setTelemetryHeaderPosition(
+                    TelemetryHeaderPosition.require(request.getTelemetryHeaderPosition()).getCode());
+        }
         // 接收限速仅对套接字接口生效，清空上限即同时清空单位。
         config.setReceiveRateLimit(httpInterface ? null : request.getReceiveRateLimit());
         config.setReceiveRateLimitUnit(httpInterface || request.getReceiveRateLimit() == null
@@ -524,6 +540,28 @@ public class DataCollectionServiceImpl implements DataCollectionService {
                     ? "转发方式只能选择RPC类型的协议配置"
                     : "处理方式只能选择PDXP类型的协议配置");
         }
+        // JSON无法从参数代号区分跨页签冲突，在保存接口时明确提示。
+        if (!rpcProcessing && BusinessEnums.TransferProtocol.PDXP.getValue().equals(request.getTransferProtocol())
+                && DevicePayloadFormat.require(request.getDevicePayloadFormat()) == DevicePayloadFormat.JSON) {
+            validateJsonRouting(protocol);
+        }
+    }
+
+    /** 校验JSON接口使用的多选页签能够按遥测代号唯一定位。 */
+    private void validateJsonRouting(CollectProtocolConfig protocol) {
+        Map<String, Object> params = readConfigParams(protocol.getConfigParams());
+        Object selected = params == null ? null : params.get("deviceSatelliteIds");
+        if (!(selected instanceof List) || ((List<?>) selected).size() < 2) {
+            return;
+        }
+        List<Long> deviceIds = new ArrayList<>();
+        for (Object id : (List<?>) selected) {
+            deviceIds.add(Long.valueOf(id.toString()));
+        }
+        List<String> conflicts = deviceSatelliteMapper.findDuplicateTelemetrySymbols(deviceIds);
+        if (!conflicts.isEmpty()) {
+            throw new IllegalArgumentException("JSON遥测代号在多个页签中重复：" + String.join("、", conflicts));
+        }
     }
 
     /**
@@ -540,22 +578,51 @@ public class DataCollectionServiceImpl implements DataCollectionService {
         Map<String, Object> params = request.getConfigParams();
         Object value = params == null ? null : params.get("deviceSatelliteId");
         if (BusinessEnums.ProtocolType.PDXP.getValue().equals(request.getProtocolType())) {
-            Long deviceId;
-            try {
-                deviceId = value == null ? null : Long.valueOf(value.toString());
-            } catch (NumberFormatException exception) {
-                throw new IllegalArgumentException("设备卫星主键格式不正确", exception);
+            // 兼容旧单选配置，同时校验多选设备来自同一文件夹。
+            Object selected = params == null ? null : params.get("deviceSatelliteIds");
+            if (selected != null && !(selected instanceof List)) {
+                throw new IllegalArgumentException("设备主键列表格式不正确");
             }
-            if (deviceId == null || deviceSatelliteMapper.findActive(
-                    request.getTaskId(), deviceId) == null) {
-                throw new IllegalArgumentException("协议必须选择有效的设备卫星");
+            List<?> ids = selected == null ? java.util.Collections.singletonList(value) : (List<?>) selected;
+            List<Long> deviceIds = new ArrayList<>();
+            java.util.Set<String> bids = new java.util.HashSet<>();
+            String folderName = null;
+            for (Object selectedId : ids) {
+                Long deviceId;
+                try {
+                    deviceId = selectedId == null ? null : Long.valueOf(selectedId.toString());
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException("设备主键格式不正确", exception);
+                }
+                com.example.dataadmin.entity.DeviceSatellite device = deviceId == null ? null
+                        : deviceSatelliteMapper.findActive(request.getTaskId(), deviceId);
+                if (device == null || (selected != null && !"2".equals(device.getType()))) {
+                    throw new IllegalArgumentException("协议必须选择有效的设备");
+                }
+                if (folderName != null && !folderName.equals(device.getName())) {
+                    throw new IllegalArgumentException("协议只能选择同一文件夹下的设备页签");
+                }
+                folderName = device.getName();
+                if (selected != null && !bids.add(device.getCode().toUpperCase(java.util.Locale.ROOT))) {
+                    throw new IllegalArgumentException("所选设备页签的BID重复：" + device.getCode());
+                }
+                deviceIds.add(deviceId);
             }
-            // PDXP本地配置只保留包头和设备主键，RPC使用独立字段配置。
+            if (deviceIds.isEmpty()) {
+                throw new IllegalArgumentException("协议至少选择一个设备页签");
+            }
+            // 将选项存入现有动态配置字段，不变更协议配置表结构。
             storedParams = new LinkedHashMap<>();
             if (params.containsKey("pdxphead")) {
                 storedParams.put("pdxphead", params.get("pdxphead"));
             }
-            storedParams.put("deviceSatelliteId", deviceId);
+            storedParams.put(selected == null ? "deviceSatelliteId" : "deviceSatelliteIds",
+                    selected == null ? deviceIds.get(0) : deviceIds);
+            Object timeFormats = params.get("jsonTimeFormats");
+            if (timeFormats != null) {
+                storedParams.put("jsonTimeFormats",
+                        com.example.common.telemetry.JsonTelemetryTimeFormats.validate(timeFormats));
+            }
         }
         CollectProtocolConfig config = new CollectProtocolConfig();
         config.setId(id);
@@ -621,6 +688,8 @@ public class DataCollectionServiceImpl implements DataCollectionService {
         // 第二步：即使没有字段列表，也移除历史本地设备主键。
         Map<String, Object> cleanedParams = new LinkedHashMap<>(configParams);
         cleanedParams.remove("deviceSatelliteId");
+        cleanedParams.remove("deviceSatelliteIds");
+        cleanedParams.remove("jsonTimeFormats");
         if (!(configParams.get("fields") instanceof List)) {
             return cleanedParams;
         }

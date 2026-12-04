@@ -369,15 +369,17 @@ CREATE TABLE IF NOT EXISTS device_satellite (
 COMMENT ON TABLE device_satellite IS '设备卫星配置';
 COMMENT ON COLUMN device_satellite.id IS '主键';
 COMMENT ON COLUMN device_satellite.task_id IS '历史兼容字段，新配置和全局记录不再读写';
-COMMENT ON COLUMN device_satellite.code IS '编码，导入时为Excel页签名称';
-COMMENT ON COLUMN device_satellite.name IS '名称，导入时为Excel页签名称';
+COMMENT ON COLUMN device_satellite.code IS '设备保存页签BID，卫星沿用原编码';
+COMMENT ON COLUMN device_satellite.name IS '设备保存页签首个下划线前的名称，卫星沿用原名称';
 COMMENT ON COLUMN device_satellite.type IS '类型：1卫星，2设备';
 COMMENT ON COLUMN device_satellite.is_deleted IS '是否删除：0否，1是';
 COMMENT ON COLUMN device_satellite.create_time IS '创建时间';
 COMMENT ON COLUMN device_satellite.update_time IS '更新时间';
 -- 编码仅在当前任务、当前类型的有效记录中唯一。
-CREATE UNIQUE INDEX IF NOT EXISTS uk_device_satellite_task_type_code
-    ON device_satellite (type, code) WHERE is_deleted = 0;
+-- 设备由导入事务按名称与BID覆盖，卫星继续按编码约束。
+DROP INDEX IF EXISTS uk_device_satellite_task_type_code;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_device_satellite_active_satellite_code
+    ON device_satellite (type, code) WHERE is_deleted = 0 AND type = '1';
 
 -- 所属系统按设备卫星分层存储，同名系统可位于不同父节点。
 CREATE TABLE IF NOT EXISTS telemetry_system_config (
@@ -604,6 +606,22 @@ ALTER TABLE collect_interface_config
     ADD COLUMN IF NOT EXISTS rpc_enabled SMALLINT NOT NULL DEFAULT 0;
 
 COMMENT ON COLUMN collect_interface_config.rpc_enabled IS '采集数据类型：0设备 1卫星 2指令响应';
+
+-- 为现有采集接口补充设备数据域格式，历史空值按原码处理。
+ALTER TABLE collect_interface_config
+    ADD COLUMN IF NOT EXISTS device_payload_format VARCHAR(8)
+    CHECK (device_payload_format IN ('RAW', 'JSON'));
+COMMENT ON COLUMN collect_interface_config.device_payload_format IS '设备PDXP数据域格式：RAW原码，JSON文本';
+
+
+-- 保存卫星PDXP接口的遥测帧头位置，历史空值由服务按帧头在后读取。
+ALTER TABLE collect_interface_config
+    ADD COLUMN IF NOT EXISTS telemetry_header_position INTEGER
+    CHECK (telemetry_header_position IN (0, 1));
+
+COMMENT ON COLUMN collect_interface_config.telemetry_header_position
+    IS '卫星PDXP遥测帧头位置：0帧头在后，1帧头在前，历史空值按0读取';
+
 COMMENT ON COLUMN collect_interface_config.receive_rate_limit IS '接收速率上限，空值不限速，仅UDP和TCP生效';
 COMMENT ON COLUMN collect_interface_config.receive_rate_limit_unit IS '接收速率单位：kilobytes_per_second为KB/s，megabytes_per_second为MB/s';
 

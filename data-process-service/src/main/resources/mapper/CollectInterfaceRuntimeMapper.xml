@@ -15,6 +15,8 @@
             interface_config.transfer_type,
             interface_config.transfer_protocol,
             interface_config.rpc_enabled,
+            interface_config.device_payload_format,
+            interface_config.telemetry_header_position,
             interface_config.receive_rate_limit,
             interface_config.receive_rate_limit_unit,
             interface_config.protocol_config_id,

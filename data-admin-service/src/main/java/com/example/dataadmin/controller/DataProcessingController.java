@@ -207,8 +207,13 @@ public class DataProcessingController {
     /** 查询参数筛选用设备卫星，仅返回编码字段。 */
     @GetMapping("/device-satellites")
     public ApiResponse<List<com.example.dataadmin.vo.processing.DeviceSatelliteOptionVO>> listDeviceSatellites(
-            @RequestParam(required = false) String type) {
-        return ApiResponse.success(processingService.listDeviceSatellites(null, type));
+            @RequestParam(required = false) String type,
+            @RequestParam(defaultValue = "false") boolean tree) {
+        // 查询统一的设备和卫星列表，仅树形视图对设备按名称聚合。
+        List<com.example.dataadmin.vo.processing.DeviceSatelliteOptionVO> options =
+                processingService.listDeviceSatellites(null, type);
+        return ApiResponse.success(tree
+                ? com.example.dataadmin.vo.processing.DeviceSatelliteOptionVO.groupDevices(options) : options);
     }
 
     /** 查询遥测解析规则。 */

@@ -1078,6 +1078,11 @@ public final class PdxpParser {
             return destinationId;
         }
 
+        /** 数据标志按小端存储，BID按线路字节顺序展示并保留前导零。 */
+        public String getBid() {
+            return String.format(java.util.Locale.ROOT, "%08X", Integer.reverseBytes((int) dataId));
+        }
+
         /** @return 数据标志 */
         public long getDataId() {
             return dataId;

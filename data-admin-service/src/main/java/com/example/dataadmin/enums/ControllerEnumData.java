@@ -1,6 +1,8 @@
 package com.example.dataadmin.enums;
 
 import com.example.common.enums.CollectionDataType;
+import com.example.common.enums.DevicePayloadFormat;
+import com.example.common.enums.TelemetryHeaderPosition;
 import com.example.common.enums.ExperimentTaskStatus;
 import com.example.dataadmin.vo.EnumOptionVO;
 
@@ -62,6 +64,18 @@ public final class ControllerEnumData {
             dataTypes.add(new EnumOptionVO(type.getCode(), type.getLabel()));
         }
         data.put("rpcEnabled", dataTypes);
+        // 从公共枚举读取设备数据域格式选项。
+        List<EnumOptionVO> payloadFormats = new ArrayList<>();
+        for (DevicePayloadFormat format : DevicePayloadFormat.values()) {
+            payloadFormats.add(new EnumOptionVO(format.getValue(), format.getLabel()));
+        }
+        data.put("devicePayloadFormat", payloadFormats);
+        // 帧头位置选项与保存编码共用同一个枚举。
+        List<EnumOptionVO> headerPositions = new ArrayList<>();
+        for (TelemetryHeaderPosition position : TelemetryHeaderPosition.values()) {
+            headerPositions.add(new EnumOptionVO(position.getCode(), position.getLabel()));
+        }
+        data.put("telemetryHeaderPosition", headerPositions);
         EnumData.add(data, "protocolType", BusinessEnums.ProtocolType.values());
         EnumData.add(data, "status", BusinessEnums.InterfaceStatus.values());
         EnumData.add(data, "enabled", BusinessEnums.Enabled.values());

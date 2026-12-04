@@ -34,6 +34,17 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoField;
+import java.time.temporal.TemporalAccessor;
+import java.time.format.DateTimeFormatter;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.example.dataprocess.protocol.rpc.PdxpDeviceRoutes;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -65,6 +76,10 @@ public class LocalDataProcessor implements DataProcessor {
             "^\\s*([^:：/]+)\\s*[:：]\\s*\\[\\s*([^,，]+)\\s*[,，]\\s*([^\\]]+)\\s*\\]\\s*$");
     /** 本地处理去重数量统计组件。 */
     private final CollectInterfaceStatistics statistics;
+    /** 严格读取单个JSON数据域并保留十进制数精度。 */
+    private final ObjectMapper jsonReader = new ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     /** 运行时字段和设备名称由采集接口快照提供。 */
     @Autowired
@@ -78,6 +93,143 @@ public class LocalDataProcessor implements DataProcessor {
             TelemetryCodeMappingMapper mappingMapper,
             CollectInterfaceStatistics statistics) {
         this(statistics);
+    }
+
+    /** 复用设备遥测的公共消息头、采集时间和设备身份。 */
+    private TelemetryMessage.Builder messageBuilder(CollectInterfaceRuntimeConfig config,
+            byte[] data, Instant time, FrameIdentity identity) {
+        // 当前处理时间用于标识消息实际完成组装的时间点。
+        Instant messageTime = Instant.now();
+        ProtoHeadInfo protoHead = ProtoHeadInfo.newBuilder()
+                .setTopicType(ExchangeTopicType.TEST_DATA_TYPE)
+                .setBussiness(resolveBusiness(identity.businessId))
+                .setMsgTime(Timestamp.newBuilder()
+                        .setSeconds(messageTime.getEpochSecond())
+                        .setNanos(messageTime.getNano()))
+                .setTaskId(config.getTaskId() == null ? "" : config.getTaskId())
+                .setMsgSource("数据处理")
+                .build();
+        // 本地处理不填写卫星编码，帧标识只保留通道名称和业务标识。
+        return TelemetryMessage.newBuilder()
+                .setProtoHead(protoHead)
+                .setTime(Timestamp.newBuilder().setSeconds(time.getEpochSecond()).setNanos(time.getNano()))
+                .setFrameRawData(ByteString.copyFrom(data))
+                .setChannelName(identity.channelName)
+                .setTmType(TelemetryType.TM_TYPE_DEVICE_TM)
+                .setBussinessId(identity.businessId)
+                .setFrameCheckStatus(true);
+    }
+
+    /** 在第一个任务内遍历链路，按遥测代号归入各个设备消息。 */
+    public Map<CollectInterfaceRuntimeConfig, TelemetryMessage> processJson(
+            CollectInterfaceRuntimeConfig config, PdxpParser.PdxpPacket packet,
+            PdxpDataPayload payload) throws java.io.IOException {
+        byte[] data = payload.getData();
+        JsonNode root = jsonReader.readTree(data);
+        if (root == null || !root.isObject() || !root.elements().hasNext()) {
+            throw new IllegalArgumentException("设备JSON数据域缺少任务对象");
+        }
+        JsonNode task = root.elements().next();
+        if (!task.isObject()) {
+            throw new IllegalArgumentException("设备JSON首个任务节点必须为对象");
+        }
+        PdxpDeviceRoutes routes = config.getPdxpDeviceRoutes();
+        Map<PdxpDeviceRoutes.Sheet, Map<String, JsonNode>> valuesBySheet = new LinkedHashMap<>();
+        long duplicates = 0;
+        // 动态遍历链路名称，只采集SystemParam的字符串与数值字段。
+        for (JsonNode link : task) {
+            Iterator<Map.Entry<String, JsonNode>> parameters = link.path("SystemParam").fields();
+            while (parameters.hasNext()) {
+                Map.Entry<String, JsonNode> entry = parameters.next();
+                PdxpDeviceRoutes.Sheet sheet = routes.bySymbol(entry.getKey());
+                JsonNode value = entry.getValue();
+                if (sheet == null || (!value.isTextual() && !value.isNumber())) {
+                    continue;
+                }
+                Map<String, JsonNode> values = valuesBySheet.computeIfAbsent(sheet, key -> new LinkedHashMap<>());
+                if (values.put(entry.getKey(), value) != null) {
+                    duplicates++;
+                }
+            }
+        }
+        statistics.recordDuplicate(config, duplicates);
+        Instant time = packet.getSendDate().atStartOfDay()
+                .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
+        Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages = new LinkedHashMap<>();
+        // 每个命中页签使用独立设备身份，避免跨设备混用参数状态或存储路由。
+        for (Map.Entry<PdxpDeviceRoutes.Sheet, Map<String, JsonNode>> group : valuesBySheet.entrySet()) {
+            PdxpDeviceRoutes.Sheet sheet = group.getKey();
+            CollectInterfaceRuntimeConfig bound = sheet.bind(config);
+            TelemetryMessage.Builder message = messageBuilder(bound, data, time, frameIdentity(bound));
+            for (Map.Entry<String, JsonNode> entry : group.getValue().entrySet()) {
+                String symbol = entry.getKey();
+                PdxpProtocolField field = sheet.field(symbol);
+                Telemetry.Builder parameter = Telemetry.newBuilder().setTmSymbol(symbol);
+                if (field.getTableIndex() != null) {
+                    parameter.setTableIndex(field.getTableIndex());
+                }
+                if (text(field.getTelemetryName())) {
+                    parameter.setTmName(field.getTelemetryName().trim());
+                }
+                if (text(field.getSystemName())) {
+                    parameter.setSystemName(field.getSystemName().trim());
+                }
+                if (text(field.getCalibrationFormula())) {
+                    parameter.setCalibrationFormula(field.getCalibrationFormula().trim());
+                }
+                fillJsonValue(bound, parameter, field, entry.getValue(), routes.timeFormats(symbol));
+                message.putTelemetries(symbol, parameter.build());
+            }
+            messages.put(bound, message.build());
+        }
+        return messages;
+    }
+
+    /** 按JSON值类型组装参数，数值复用原有状态范围逻辑。 */
+    private void fillJsonValue(CollectInterfaceRuntimeConfig config, Telemetry.Builder parameter,
+            PdxpProtocolField field, JsonNode node, List<DateTimeFormatter> formats) {
+        if (node.isTextual()) {
+            String value = node.textValue();
+            parameter.setValueText(value).setValueType(ValueType.VALUE_TYPE_TEXT);
+            for (DateTimeFormatter format : formats) {
+                try {
+                    TemporalAccessor parsed = format.parse(value);
+                    Instant instant;
+                    if (parsed.isSupported(ChronoField.INSTANT_SECONDS)) {
+                        instant = Instant.from(parsed);
+                    } else if (parsed.isSupported(ChronoField.HOUR_OF_DAY)) {
+                        instant = LocalDateTime.from(parsed).toInstant(ZoneOffset.ofHours(8));
+                    } else {
+                        instant = LocalDate.from(parsed).atStartOfDay().toInstant(ZoneOffset.ofHours(8));
+                    }
+                    parameter.setValueType(ValueType.VALUE_TYPE_TIME).setValue(
+                            instant.getEpochSecond());
+                    return;
+                } catch (java.time.DateTimeException exception) {
+                    // 当前允许格式未匹配，继续尝试配置中的下一种格式。
+                }
+            }
+            if (!formats.isEmpty()) {
+                parameterFailure(config, field, "JSON时间值与配置格式不匹配");
+            }
+            return;
+        }
+        BigDecimal value = node.decimalValue();
+        double numericValue = value.doubleValue();
+        if (!Double.isFinite(numericValue)) {
+            // 保留超出Proto数值范围的文本，避免将无穷值送入状态及存储链路。
+            parameter.setValueType(ValueType.VALUE_TYPE_TEXT).setValueText(value.toString());
+            parameterFailure(config, field, "JSON数字超出遥测值范围");
+            return;
+        }
+        parameter.setValueType(ValueType.VALUE_TYPE_DOUBLE)
+                .setValue(numericValue).setValueText(value.toPlainString());
+        try {
+            state(parameter, field, value);
+        } catch (RuntimeException exception) {
+            parameter.clearStateType();
+            parameterFailure(config, field, "状态规则解析失败：" + exception.getMessage());
+        }
     }
 
     /** 按字段位宽解码并组装遥测消息。 */
@@ -98,26 +250,7 @@ public class LocalDataProcessor implements DataProcessor {
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
         FrameIdentity identity = frameIdentity(config);
-        // 当前处理时间用于标识消息实际完成组装的时间点。
-        Instant messageTime = Instant.now();
-        ProtoHeadInfo protoHead = ProtoHeadInfo.newBuilder()
-                .setTopicType(ExchangeTopicType.TEST_DATA_TYPE)
-                .setBussiness(resolveBusiness(identity.businessId))
-                .setMsgTime(Timestamp.newBuilder()
-                        .setSeconds(messageTime.getEpochSecond())
-                        .setNanos(messageTime.getNano()))
-                .setTaskId(config.getTaskId() == null ? "" : config.getTaskId())
-                .setMsgSource("数据处理")
-                .build();
-        // 本地处理不填写卫星编码，帧标识只保留通道名称和业务标识。
-        TelemetryMessage.Builder message = TelemetryMessage.newBuilder()
-                .setProtoHead(protoHead)
-                .setTime(Timestamp.newBuilder().setSeconds(time.getEpochSecond()).setNanos(time.getNano()))
-                .setFrameRawData(ByteString.copyFrom(data))
-                .setChannelName(identity.channelName)
-                .setTmType(TelemetryType.TM_TYPE_DEVICE_TM)
-                .setBussinessId(identity.businessId)
-                .setFrameCheckStatus(true);
+        TelemetryMessage.Builder message = messageBuilder(config, data, time, identity);
         // 第二步：先提取本帧全部字段原码，后面的遥测也能作为当前公式的参数。
         long rawStart = timed ? System.nanoTime() : 0L;
         List<byte[]> rawFields = new ArrayList<>(fields.size());

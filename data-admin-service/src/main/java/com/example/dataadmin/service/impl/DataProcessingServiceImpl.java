@@ -559,25 +559,50 @@ public class DataProcessingServiceImpl implements DataProcessingService {
         // 第一步：锁定替换过程，防止并发导入或编辑留下多套有效记录。
         deviceSatelliteMapper.lockGlobalConfiguration();
         // 第二步：文件按名称匹配，基线按卫星编码匹配，未返回项保留原有配置。
+        boolean deviceImport = DeviceSatelliteType.DEVICE.getValue().equals(type);
         Map<String, DeviceSatellite> existing = new HashMap<>();
+        java.util.Set<String> conflicts = new java.util.HashSet<>();
+        // 设备按名称和BID定位，卫星继续沿用原匹配规则。
         for (DeviceSatellite device : deviceSatelliteMapper.findByType(taskId, type)) {
-            String key = names == null ? device.getName() : device.getCode();
-            if (existing.put(key, device) != null && names != null) {
-                throw new IllegalArgumentException("当前任务存在重复卫星编码：" + key);
+            String key = deviceImport ? device.getName() + '\u0000' + device.getCode()
+                    : names == null ? device.getName() : device.getCode();
+            if (existing.put(key, device) != null && (deviceImport || names != null)) {
+                conflicts.add(key);
             }
         }
 
         int count = 0;
         // 第三步：逐页复用设备主键，按首次出现顺序建立所属系统层级。
         for (Map.Entry<String, List<TelemetryParseRuleConfig>> sheet : sheets.entrySet()) {
-            DeviceSatellite device = existing.get(sheet.getKey());
+            // 设备页签以首个下划线分隔名称和BID，保留前导零。
+            String sheetName = sheet.getKey();
+            String deviceName = names == null ? sheetName : names.get(sheetName);
+            String code = sheetName;
+            String sheetKey = sheetName;
+            if (deviceImport) {
+                int separator = sheetName.indexOf('_');
+                if (separator <= 0 || separator == sheetName.length() - 1) {
+                    throw new IllegalArgumentException("设备页签名称须为设备名称_BID：" + sheetName);
+                }
+                deviceName = sheetName.substring(0, separator).trim();
+                code = sheetName.substring(separator + 1).trim();
+                if (deviceName.isEmpty() || code.isEmpty()) {
+                    throw new IllegalArgumentException("设备页签名称或BID为空：" + sheetName);
+                }
+                sheetKey = deviceName + '\u0000' + code;
+            }
+            if (conflicts.contains(sheetKey)) {
+                throw new IllegalArgumentException("已有多条配置匹配页签：" + sheetName);
+            }
+            DeviceSatellite device = existing.get(sheetKey);
             if (device == null) {
                 device = new DeviceSatellite();
                 device.setTaskId(taskId);
                 device.setType(type);
-                device.setCode(sheet.getKey());
-                device.setName(names == null ? sheet.getKey() : names.get(sheet.getKey()));
+                device.setCode(code);
+                device.setName(deviceName);
                 deviceSatelliteMapper.insert(device);
+                existing.put(sheetKey, device);
             } else {
                 // 基线卫星改名时保留主键和编码，仅更新显示名称。
                 if (names != null) {
@@ -697,6 +722,16 @@ public class DataProcessingServiceImpl implements DataProcessingService {
                 JsonNode root = objectMapper.readTree(protocol.getConfigParams());
                 JsonNode id = root == null ? null : root.get("deviceSatelliteId");
                 DeviceSatellite removedDevice = id == null ? null : removedDevices.get(id.asLong());
+                // 多选协议的任一设备仍被引用时，同样阻止删除。
+                JsonNode ids = root == null ? null : root.get("deviceSatelliteIds");
+                if (removedDevice == null && ids != null && ids.isArray()) {
+                    for (JsonNode selectedId : ids) {
+                        removedDevice = removedDevices.get(selectedId.asLong());
+                        if (removedDevice != null) {
+                            break;
+                        }
+                    }
+                }
                 if (removedDevice != null) {
                     // 第三步：用协议名称、已有枚举的中文类型及设备名称说明引用关系。
                     String protocolName = protocol.getConfigName();

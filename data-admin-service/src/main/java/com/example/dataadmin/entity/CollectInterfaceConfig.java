@@ -1,6 +1,8 @@
 package com.example.dataadmin.entity;
 
 import com.example.common.enums.CollectionDataType;
+import com.example.common.enums.DevicePayloadFormat;
+import com.example.common.enums.TelemetryHeaderPosition;
 import com.example.dataadmin.enums.BusinessEnums;
 import com.example.dataadmin.enums.EnumData;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -66,6 +68,12 @@ public class CollectInterfaceConfig {
     private Integer enabled;
     /** 采集数据类型：0设备、1卫星、2指令响应。 */
     private Integer rpcEnabled;
+
+    /** 设备PDXP数据域格式，默认原码。 */
+    private String devicePayloadFormat;
+
+    /** 卫星遥测帧头位置编码，0在后，1在前。 */
+    private Integer telemetryHeaderPosition;
     /** 长期累计采集量，PDXP按完整帧、FEP按完整文件计数。 */
     private Long dataPacketCount;
     /** 分页列表返回的最新采集速率，包含自动换算的单位，不参与配置入库。 */
@@ -243,6 +251,48 @@ public class CollectInterfaceConfig {
     /** 返回启用状态中文名称。 */
     public String getEnabledName() {
         return EnumData.labelOf(BusinessEnums.Enabled.values(), enabled);
+    }
+
+    /** 读取卫星遥测帧头位置编码。 */
+    public Integer getTelemetryHeaderPosition() {
+        // 查询历史卫星接口时补齐默认值，供编辑表单回显。
+        if (BusinessEnums.TransferProtocol.PDXP.getValue().equals(transferProtocol)
+                && CollectionDataType.require(rpcEnabled) == CollectionDataType.SATELLITE) {
+            return TelemetryHeaderPosition.require(telemetryHeaderPosition).getCode();
+        }
+        return null;
+    }
+
+    /** 设置卫星遥测帧头位置编码。 */
+    public void setTelemetryHeaderPosition(Integer telemetryHeaderPosition) {
+        this.telemetryHeaderPosition = telemetryHeaderPosition;
+    }
+
+    /** 返回卫星遥测帧头位置的中文标签。 */
+    public String getTelemetryHeaderPositionName() {
+        Integer position = getTelemetryHeaderPosition();
+        return position == null ? null : TelemetryHeaderPosition.require(position).getLabel();
+    }
+
+    /** 获取设备数据域格式。 */
+    public String getDevicePayloadFormat() {
+        // 历史设备PDXP接口默认使用原码。
+        if (BusinessEnums.TransferProtocol.PDXP.getValue().equals(transferProtocol)
+                && CollectionDataType.require(rpcEnabled) == CollectionDataType.DEVICE) {
+            return DevicePayloadFormat.require(devicePayloadFormat).getValue();
+        }
+        return null;
+    }
+
+    /** 设置设备数据域格式。 */
+    public void setDevicePayloadFormat(String devicePayloadFormat) {
+        this.devicePayloadFormat = devicePayloadFormat;
+    }
+
+    /** 返回数据域格式的中文标签。 */
+    public String getDevicePayloadFormatName() {
+        String format = getDevicePayloadFormat();
+        return format == null ? null : DevicePayloadFormat.require(format).getLabel();
     }
 
     public Integer getRpcEnabled() {

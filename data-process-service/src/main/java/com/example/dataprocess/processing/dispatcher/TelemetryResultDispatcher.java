@@ -121,9 +121,66 @@ public class TelemetryResultDispatcher {
         if (config.getTaskId() == null || config.getTaskId().trim().isEmpty()) {
             return true;
         }
-        // 第一步：复制接口上下文，避免排队期间接口配置更新改变任务和设备身份。
+        // 入库存储和消息发送分别提交，原码帧继续使用单条消息路径。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        // 第二步：完整采集帧供实时分发和入库使用，消息发送继续使用原处理结果。
+        boolean storageAccepted = submitDeviceStorage(snapshot, message, packet);
+        long sequenceNumber = packet.getSequenceNumber();
+        Runnable sendAction = () -> PdxpFrameLogContext.runWithInterface(config,
+                () -> messageService.send(message.toByteArray()));
+        boolean messageAccepted = messageOrderBuffer == null
+                ? submitMessage(snapshot, sequenceNumber, message.getSerializedSize(), "遥测消息发送", sendAction)
+                : messageOrderBuffer.offerTelemetry(snapshot, sequenceNumber, message, sendAction);
+        return storageAccepted && messageAccepted;
+    }
+
+    /** 将同一JSON报文组出的多个设备消息按一个包序号入队。 */
+    public boolean submitDeviceMessages(CollectInterfaceRuntimeConfig config,
+            java.util.Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages, PdxpParser.PdxpPacket packet) {
+        if (config.getTaskId() == null || config.getTaskId().trim().isEmpty()) {
+            return true;
+        }
+        // 单设备帧复用既有批发路径，多设备帧共享包序号避免被判重复。
+        if (messages.size() == 1) {
+            java.util.Map.Entry<CollectInterfaceRuntimeConfig, TelemetryMessage> entry =
+                    messages.entrySet().iterator().next();
+            return submit(entry.getKey(), entry.getValue(), packet);
+        }
+        boolean storageAccepted = true;
+        int serializedSize = 0;
+        for (java.util.Map.Entry<CollectInterfaceRuntimeConfig, TelemetryMessage> entry : messages.entrySet()) {
+            storageAccepted &= submitDeviceStorage(snapshot(entry.getKey()), entry.getValue(), packet);
+            serializedSize = Math.addExact(serializedSize, entry.getValue().getSerializedSize());
+        }
+        // 记录已确认位置，同包后续设备发送失败时从失败位置重试。
+        java.util.Iterator<TelemetryMessage> pending = messages.values().iterator();
+        Runnable sendAction = new Runnable() {
+            private TelemetryMessage next;
+
+            @Override
+            public void run() {
+                while (next != null || pending.hasNext()) {
+                    if (next == null) {
+                        next = pending.next();
+                    }
+                    if (messageOrderBuffer == null) {
+                        messageService.send(next.toByteArray());
+                    } else {
+                        messageService.sendOrderedAsync(config.getInterfaceId(),
+                                java.util.Collections.singletonList(next)).join();
+                    }
+                    next = null;
+                }
+            }
+        };
+        boolean messageAccepted = submitMessage(snapshot(config), packet.getSequenceNumber(),
+                serializedSize, "JSON设备遥测消息发送", sendAction);
+        return storageAccepted && messageAccepted;
+    }
+
+    /** 使用实际设备身份提交实时和历史数据。 */
+    private boolean submitDeviceStorage(CollectInterfaceRuntimeConfig snapshot, TelemetryMessage message,
+            PdxpParser.PdxpPacket packet) {
+        // 完整采集帧供实时分发和历史入库继续使用。
         byte[] rawFrame = packet.getRawPacket();
         // 解析结束时只提交引用，缓存与推送组装在后台进行。
         if (realtimeWriter != null) {
@@ -140,16 +197,7 @@ public class TelemetryResultDispatcher {
             realtimeWriter.offer(selectedCount, rawFrame.length,
                     () -> TelemetryRecordFactory.processed(snapshot, message, rawFrame, processTime, false, selected));
         }
-        // 第三步：入库和消息任务独立提交，即使一方拒绝也尝试另一方。
-        long sequenceNumber = packet.getSequenceNumber();
-        boolean storageAccepted = submitStorage(snapshot, message, rawFrame, sequenceNumber);
-        // 单条模式沿用发送上下文，批量模式由接口队列直接使用遥测消息引用。
-        Runnable sendAction = () -> PdxpFrameLogContext.runWithInterface(config,
-                () -> messageService.send(message.toByteArray()));
-        boolean messageAccepted = messageOrderBuffer == null
-                ? submitMessage(snapshot, sequenceNumber, message.getSerializedSize(), "遥测消息发送", sendAction)
-                : messageOrderBuffer.offerTelemetry(snapshot, sequenceNumber, message, sendAction);
-        return storageAccepted && messageAccepted;
+        return submitStorage(snapshot, message, rawFrame, packet.getSequenceNumber());
     }
 
     /** 关闭入库时不提交任务，消息仍可入队并累计帧处理量。 */

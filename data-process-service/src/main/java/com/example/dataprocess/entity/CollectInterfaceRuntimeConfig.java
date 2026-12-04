@@ -2,6 +2,7 @@ package com.example.dataprocess.entity;
 
 import com.example.common.formula.LuaFormulaEngine;
 import com.example.dataprocess.protocol.rpc.PdxpDecodePlan;
+import com.example.dataprocess.protocol.rpc.PdxpDeviceRoutes;
 import com.example.dataprocess.protocol.rpc.PdxpProtocolField;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -13,6 +14,18 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class CollectInterfaceRuntimeConfig {
     /** 同一次接口同步整体发布字段布局和公式，处理线程每帧只读取一次。 */
     private volatile PdxpDecodePlan pdxpDecodePlan = PdxpDecodePlan.EMPTY;
+    /** 多页签设备和JSON参数的只读运行快照。 */
+    private volatile PdxpDeviceRoutes pdxpDeviceRoutes;
+
+    /** 读取本帧可使用的设备路由。 */
+    public PdxpDeviceRoutes getPdxpDeviceRoutes() {
+        return pdxpDeviceRoutes;
+    }
+
+    /** 原子发布刷新完成的设备路由。 */
+    public void setPdxpDeviceRoutes(PdxpDeviceRoutes pdxpDeviceRoutes) {
+        this.pdxpDeviceRoutes = pdxpDeviceRoutes;
+    }
 
     public PdxpDecodePlan getPdxpDecodePlan() { return pdxpDecodePlan; }
 
@@ -70,6 +83,12 @@ public class CollectInterfaceRuntimeConfig {
     private Integer transferProtocol;
     /** 采集数据类型：0设备、1卫星、2指令响应。 */
     private Integer rpcEnabled;
+
+    /** 设备PDXP数据域格式，默认原码。 */
+    private String devicePayloadFormat;
+
+    /** 卫星遥测帧头位置编码，0在后，1在前。 */
+    private Integer telemetryHeaderPosition;
     /** 关联协议配置主键。 */
     private Long protocolConfigId;
     /** 参数值范围检查是否开启：0关闭、1开启。 */
@@ -172,6 +191,26 @@ public class CollectInterfaceRuntimeConfig {
         this.transferProtocol = transferProtocol;
     }
 
+    /** 读取卫星遥测帧头位置编码。 */
+    public Integer getTelemetryHeaderPosition() {
+        return telemetryHeaderPosition;
+    }
+
+    /** 设置卫星遥测帧头位置编码。 */
+    public void setTelemetryHeaderPosition(Integer telemetryHeaderPosition) {
+        this.telemetryHeaderPosition = telemetryHeaderPosition;
+    }
+
+    /** 获取设备数据域格式。 */
+    public String getDevicePayloadFormat() {
+        return devicePayloadFormat;
+    }
+
+    /** 设置设备数据域格式。 */
+    public void setDevicePayloadFormat(String devicePayloadFormat) {
+        this.devicePayloadFormat = devicePayloadFormat;
+    }
+
     public Integer getRpcEnabled() {
         return rpcEnabled;
     }
@@ -229,6 +268,8 @@ public class CollectInterfaceRuntimeConfig {
         copy.transferType = transferType;
         copy.transferProtocol = transferProtocol;
         copy.rpcEnabled = rpcEnabled;
+        copy.devicePayloadFormat = devicePayloadFormat;
+        copy.telemetryHeaderPosition = telemetryHeaderPosition;
         copy.protocolConfigId = protocolConfigId;
         copy.protocolConfigParams = protocolConfigParams;
         copy.receiveRateLimit = receiveRateLimit;
@@ -237,6 +278,7 @@ public class CollectInterfaceRuntimeConfig {
         copy.deviceSatelliteId = deviceSatelliteId;
         copy.deviceSatelliteName = deviceSatelliteName;
         copy.pdxpDecodePlan = pdxpDecodePlan;
+        copy.pdxpDeviceRoutes = pdxpDeviceRoutes;
         copy.baselineSatellites = baselineSatellites;
         copy.calibrationConfigMap = calibrationConfigMap;
         // 第二步：首帧日志仍按接口启动周期去重，不随每帧复制而重新输出。
@@ -254,6 +296,8 @@ public class CollectInterfaceRuntimeConfig {
                 && same(transferType, other.transferType)
                 && same(transferProtocol, other.transferProtocol)
                 && same(rpcEnabled, other.rpcEnabled)
+                && same(devicePayloadFormat, other.devicePayloadFormat)
+                && same(telemetryHeaderPosition, other.telemetryHeaderPosition)
                 && same(receiveRateLimit, other.receiveRateLimit)
                 && same(receiveRateLimitUnit, other.receiveRateLimitUnit)
                 && same(protocolConfigId, other.protocolConfigId)

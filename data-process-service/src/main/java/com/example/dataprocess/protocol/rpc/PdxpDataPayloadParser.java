@@ -1,5 +1,6 @@
 package com.example.dataprocess.protocol.rpc;
 
+import com.example.common.enums.TelemetryHeaderPosition;
 import java.util.Arrays;
 
 /** 按实际长度拆分PDXP数据域。 */
@@ -22,6 +23,13 @@ public final class PdxpDataPayloadParser {
     /** 按配置长度拆分，长度为零的部分返回空数组。 */
     public static PdxpDataPayload parse(byte[] payload,
             int customDataLength, int telemetryHeaderLength) {
+        // 原有调用继续采用帧头在后的布局。
+        return parse(payload, customDataLength, telemetryHeaderLength, TelemetryHeaderPosition.REAR);
+    }
+
+    /** 根据接口选择的帧头位置拆分数据域。 */
+    public static PdxpDataPayload parse(byte[] payload, int customDataLength,
+            int telemetryHeaderLength, TelemetryHeaderPosition headerPosition) {
         // 第一步：拒绝负数配置，并按实际配置检查最小数据域长度。
         if (customDataLength < 0 || telemetryHeaderLength < 0) {
             throw new IllegalArgumentException("自定义数据和遥测帧头字节数不能为负数");
@@ -37,18 +45,16 @@ public final class PdxpDataPayloadParser {
         // 第二步：按配置取得数据域开头的自定义数据，零长度不消耗任何字节。
         byte[] customData = Arrays.copyOfRange(
                 payload, 0, customDataLength);
-        // 第三步：根据实际数据域长度计算中间遥测数据长度。
-        int telemetryDataEnd = payload.length - telemetryHeaderLength;
-        // 第四步：中间全部数据作为遥测原始数据。
-        byte[] data = Arrays.copyOfRange(
-                payload,
-                customDataLength,
-                telemetryDataEnd);
-        // 第五步：末尾按配置取得遥测帧头，零长度时保留空数组。
-        byte[] telemetryHeader = Arrays.copyOfRange(
-                payload,
-                telemetryDataEnd,
-                payload.length);
+        // 第三步：帧头在前时紧跟自定义数据，在后时从数据域末尾截取。
+        boolean headerInFront = headerPosition == TelemetryHeaderPosition.FRONT;
+        int headerStart = headerInFront ? customDataLength : payload.length - telemetryHeaderLength;
+        int headerEnd = headerStart + telemetryHeaderLength;
+        byte[] telemetryHeader = Arrays.copyOfRange(payload, headerStart, headerEnd);
+
+        // 第四步：取出自定义数据和帧头之外的连续遥测原码。
+        int dataStart = headerInFront ? headerEnd : customDataLength;
+        int dataEnd = headerInFront ? payload.length : headerStart;
+        byte[] data = Arrays.copyOfRange(payload, dataStart, dataEnd);
         return new PdxpDataPayload(
                 customData, data, telemetryHeader);
     }

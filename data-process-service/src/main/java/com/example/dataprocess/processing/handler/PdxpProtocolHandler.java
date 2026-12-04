@@ -4,6 +4,8 @@ import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
 import com.example.common.enums.CollectionDataType;
+import com.example.common.enums.TelemetryHeaderPosition;
+import com.example.common.enums.DevicePayloadFormat;
 import com.example.dataprocess.collection.CollectInterfaceStatistics;
 import com.example.dataprocess.collection.ReceivedDatagram;
 import com.example.dataprocess.config.PdxpFramingProperties;
@@ -270,9 +272,12 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             PdxpFramingProperties.Framing framing = framingProperties.select(config.getRpcEnabled());
             boolean timed = timingLog.shouldSample(packet.getSequenceNumber());
             long payloadStart = timed ? System.nanoTime() : 0L;
+            // 本地设备沿用原拆包布局，卫星按当前接口配置拆包。
+            TelemetryHeaderPosition headerPosition = localProcessing ? TelemetryHeaderPosition.REAR
+                    : TelemetryHeaderPosition.require(config.getTelemetryHeaderPosition());
             PdxpDataPayload payload = PdxpDataPayloadParser.parse(
                     packet.getData(), framing.getCustomDataLength(),
-                    framing.getTelemetryHeaderLength());
+                    framing.getTelemetryHeaderLength(), headerPosition);
             payloadParsed = true;
             if (timed && timingLog.isEnabled()) {
                 PdxpTiming.log(config.getInterfaceId(), packet.getSequenceNumber(), "数据域拆分",
@@ -283,6 +288,32 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                     == CollectionDataType.SATELLITE ? rpcProcessor : localProcessor;
             stage = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE
                     ? com.example.common.enums.DataAlarmType.RPC_FAILURE : com.example.common.enums.DataAlarmType.PROCESS_CONFIG;
+            // JSON按遥测代号路由，整包中每个命中设备独立组帧。
+            if (localProcessing && DevicePayloadFormat.require(config.getDevicePayloadFormat())
+                    == DevicePayloadFormat.JSON) {
+                java.util.Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages =
+                        localProcessor.processJson(config, packet, payload);
+                if (messages.isEmpty()) {
+                    alarm(config, stage, "当前JSON数据域未匹配有效遥测参数");
+                    return;
+                }
+                stage = com.example.common.enums.DataAlarmType.CALIBRATION_RULE;
+                // 复用设备校准和统计，每个消息使用实际页签身份。
+                messages.replaceAll((bound, message) -> {
+                    TelemetryMessage calibrated = calibrationProcessingService.process(bound, message);
+                    statistics.recordWildValue(bound, calibrated.getTelemetriesMap().values().stream()
+                            .filter(telemetry -> telemetry.getIsWildValue()).count());
+                    return calibrated;
+                });
+                if (resultDispatcher.submitDeviceMessages(config, messages, packet)) {
+                    statistics.recordFrameProcessing(config.getTaskId(), config.getInterfaceId());
+                }
+                return;
+            }
+            // 多选原码协议通过包头BID固定本帧的设备身份和解析计划。
+            if (localProcessing && config.getPdxpDeviceRoutes() != null) {
+                config = config.getPdxpDeviceRoutes().byBid(packet.getBid()).bind(config);
+            }
             Optional<TelemetryMessage> processedMessage =
                     processor.process(config, packet, payload);
             if (!processedMessage.isPresent()) {

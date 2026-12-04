@@ -90,6 +90,12 @@ public class InterfaceSaveRequest {
     @Max(value = 2, message = "采集数据类型不能大于2")
     private Integer rpcEnabled;
 
+    /** 设备PDXP数据域格式，默认原码。 */
+    private String devicePayloadFormat;
+
+    /** 卫星遥测帧头位置编码，0在后，1在前。 */
+    private Integer telemetryHeaderPosition;
+
     @Size(max = 500, message = "备注不能超过500个字符")
     /** 备注信息。 */
     private String remark;
@@ -206,6 +212,26 @@ public class InterfaceSaveRequest {
 
     public void setEnabled(Integer enabled) {
         this.enabled = enabled;
+    }
+
+    /** 读取卫星遥测帧头位置编码。 */
+    public Integer getTelemetryHeaderPosition() {
+        return telemetryHeaderPosition;
+    }
+
+    /** 设置卫星遥测帧头位置编码。 */
+    public void setTelemetryHeaderPosition(Integer telemetryHeaderPosition) {
+        this.telemetryHeaderPosition = telemetryHeaderPosition;
+    }
+
+    /** 获取设备数据域格式。 */
+    public String getDevicePayloadFormat() {
+        return devicePayloadFormat;
+    }
+
+    /** 设置设备数据域格式。 */
+    public void setDevicePayloadFormat(String devicePayloadFormat) {
+        this.devicePayloadFormat = devicePayloadFormat;
     }
 
     public Integer getRpcEnabled() {

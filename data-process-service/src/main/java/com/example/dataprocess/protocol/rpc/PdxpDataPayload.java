@@ -7,9 +7,9 @@ public final class PdxpDataPayload {
 
     /** 数据域开头按配置长度提取的自定义数据。 */
     private final byte[] customData;
-    /** 中间遥测原始数据。 */
+    /** 去除自定义数据和帧头后的遥测原始数据。 */
     private final byte[] data;
-    /** 数据域末尾按配置长度提取的遥测帧头。 */
+    /** 按接口配置的位置及长度提取的遥测帧头。 */
     private final byte[] telemetryHeader;
 
     /** 保存三个已经完成长度校验的数据区域。 */
@@ -28,7 +28,7 @@ public final class PdxpDataPayload {
         return Arrays.copyOf(customData, customData.length);
     }
 
-    /** @return 中间遥测原始数据副本 */
+    /** @return 去除自定义数据和帧头后的遥测原始数据副本 */
     public byte[] getData() {
         return Arrays.copyOf(data, data.length);
     }
