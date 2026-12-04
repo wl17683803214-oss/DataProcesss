@@ -53,7 +53,7 @@ public final class TelemetryFrameAssembler {
     }
 
     /** 保持大写十六进制和单空格分隔，与原有数据库接口输出一致。 */
-    private static String toHex(byte[] data) {
+    public static String toHex(byte[] data) {
         if (data == null || data.length == 0) {
             return "";
         }

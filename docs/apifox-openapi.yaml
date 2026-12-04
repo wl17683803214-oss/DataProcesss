@@ -4198,7 +4198,7 @@ paths:
                     type: string
                   parameterValue:
                     nullable: true
-                    description: "参数展示值：TEXT和TIME类型读取valueText，TIME显示公式转换后的日期时间文本，其他类型读取数值value。"
+                    description: "参数展示值：TEXT和TIME类型读取valueText；实时表格的RAW类型显示原始字节的大写十六进制文本，以单空格分隔；其他类型读取数值value。"
                   status:
                     type: string
                     nullable: true
@@ -6631,7 +6631,7 @@ components:
           example: 3.82 MB/s
     PdxpCommandResponseData:
       type: object
-      description: 指令响应UDP输入协议说明，并非JSON或HTTP请求。标准PDXP包头32字节，VER=0x80， MID为无符号卫星代号，SID=DID=0x00000006，BID=0x05040001。 数据域依次为ID长度2字节、ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
+      description: 指令响应UDP输入协议说明，并非JSON或HTTP请求。标准PDXP包头32字节，VER=0x80， MID为无符号卫星代号，SID=DID=0x00000006，BID=0x04010001。 数据域依次为ID长度2字节、ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
         整数均为小端；字符串按UTF-8字节长度读取，ID与指令代号分别使用各自的长度字段。 通过采集接口配置UDP监听地址和端口，rpcEnabled=2且transferProtocol=2，无需协议配置；主题及传输头长度由data-processing.command-response配置。 接收后组装CommandExecResultMsg并发送到指令响应主题，复用采集接口限速、速率、帧级采集量和处理量。
       required:
       - command_id_length
@@ -11130,7 +11130,7 @@ components:
                       description: 遥测参数名称
                     parameterValue:
                       nullable: true
-                      description: "参数展示值：TEXT和TIME类型读取valueText，TIME显示公式转换后的日期时间文本，其他类型读取数值value。"
+                      description: "参数展示值：TEXT和TIME类型读取valueText；实时表格的RAW类型显示原始字节的大写十六进制文本，以单空格分隔；其他类型读取数值value。"
                       oneOf:
                       - type: number
                         format: double

@@ -263,6 +263,10 @@ public class TelemetryRealtimeCache {
         value.put("telemetryCode", row.getTelemetryCode());
         value.put("telemetryName", row.getTelemetryName());
         value.put("valueType", row.getValueType());
+        // 原码类型在实时快照中保留字节，Jackson按标准Base64传输并还原byte数组。
+        if ("VALUE_TYPE_RAW".equals(row.getValueType())) {
+            value.put("raw", row.getRaw());
+        }
         value.put("value", row.getValue());
         value.put("valueText", row.getValueText());
         value.put("stateName", row.getStateName());

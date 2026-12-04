@@ -2,6 +2,7 @@ package com.example.dataprocess.service;
 
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.Telemetry;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
+import SatDataCenter.DataExchange.TmTc.TelemetryMessages.ValueType;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryType;
 import com.example.common.enums.TelemetryFrameStatus;
 import com.example.common.enums.CollectionDataType;
@@ -126,8 +127,8 @@ public final class TelemetryRecordFactory {
                     == SatDataCenter.DataExchange.TmTc.TelemetryMessages.ValueType.VALUE_TYPE_TEXT;
             row.setValue(withoutNumber ? null : telemetry.getValue());
             row.setValueText(telemetry.getValueText());
-            // 完整参数原码只随持久化记录写入。
-            if (includeParameterRaw) {
+            // 持久化保留完整原码，实时缓存额外保留原码类型供表格显示。
+            if (includeParameterRaw || telemetry.getValueType() == ValueType.VALUE_TYPE_RAW) {
                 row.setRaw(telemetry.getRawData().toByteArray());
             }
             row.setStateName(telemetry.getStateName());

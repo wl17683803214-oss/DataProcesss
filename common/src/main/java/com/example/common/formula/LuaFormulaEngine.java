@@ -24,8 +24,6 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
@@ -388,25 +386,6 @@ public final class LuaFormulaEngine {
                     .plusNanos(Math.floorMod(ticks, 10000L) * 100000L)
                     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSS"));
             return LuaValue.valueOf(text);
-        }));
-        // 天数从2000年元旦零点起算，整数及日期范围由Java时间库严格校验。
-        table.set("dayTimeText", function(args -> {
-            long days = decimal(args.arg1().checkjstring()).longValueExact();
-            if (days < 0 || days > 2921939L) {
-                throw new IllegalArgumentException("天数超出2000年至9999年的日期范围");
-            }
-            return LuaValue.valueOf(LocalDate.of(2000, 1, 1).plusDays(days).atStartOfDay()
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")));
-        }));
-        // 当天采用北京时间，天内毫秒禁止跨日，保留三位毫秒。
-        table.set("todayMillisText", function(args -> {
-            long millis = decimal(args.arg1().checkjstring()).longValueExact();
-            if (millis < 0 || millis >= 86400000L) {
-                throw new IllegalArgumentException("天内毫秒数必须在0至86399999之间");
-            }
-            return LuaValue.valueOf(LocalDate.now(ZoneId.of("Asia/Shanghai")).atStartOfDay()
-                    .plusNanos(millis * 1000000L)
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")));
         }));
         return table;
     }

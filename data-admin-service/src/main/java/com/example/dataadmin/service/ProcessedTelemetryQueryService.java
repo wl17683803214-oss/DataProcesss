@@ -99,7 +99,7 @@ public class ProcessedTelemetryQueryService {
             }
             List<ProcessedTelemetryVO> result = new ArrayList<>(selections.size());
             for (ProcessedTelemetryFilterSelection item : selections) {
-                result.add(latestResult(item, cached.get(identity(item))));
+                result.add(realtimeResult(item, cached.get(identity(item))));
             }
             return result;
         }
@@ -136,7 +136,7 @@ public class ProcessedTelemetryQueryService {
                 long time = row.getSourceTime().getTime();
                 if (time >= lastSentTimes.getOrDefault(key, Long.MIN_VALUE)) {
                     lastSentTimes.put(key, time);
-                    result.add(latestResult(selectedByIdentity.get(key), row));
+                    result.add(realtimeResult(selectedByIdentity.get(key), row));
                 }
             }
             return result;
@@ -232,6 +232,15 @@ public class ProcessedTelemetryQueryService {
         result.setStatus(row.getStateName());
         if (row.getProcessedAt() != null) {
             result.setProcessTime(row.getProcessedAt().toLocalDateTime());
+        }
+        return result;
+    }
+
+    /** 实时表格的原码类型展示报文顺序的十六进制字节。 */
+    private ProcessedTelemetryVO realtimeResult(ProcessedTelemetryFilterSelection item, TelemetryParameterRecord row) {
+        ProcessedTelemetryVO result = latestResult(item, row);
+        if (row != null && ValueType.VALUE_TYPE_RAW.name().equals(row.getValueType())) {
+            result.setParameterValue(com.example.dataadmin.service.support.TelemetryFrameAssembler.toHex(row.getRaw()));
         }
         return result;
     }

@@ -17,7 +17,7 @@ import java.time.ZoneOffset;
 public final class CommandResponseParser {
 
     /** 指令响应协议规定的业务标识。 */
-    public static final long RESPONSE_DATA_ID = 0x05040001L;
+    public static final long RESPONSE_DATA_ID = 0x04010001L;
     /** 协议指定的发送方和接收方地址。 */
     private static final long RESPONSE_SYSTEM_ID = 0x00000006L;
     /** 积日和当日时标使用北京时间解释。 */
