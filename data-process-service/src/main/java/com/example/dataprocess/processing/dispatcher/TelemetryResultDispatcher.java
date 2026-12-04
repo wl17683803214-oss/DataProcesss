@@ -3,6 +3,8 @@ package com.example.dataprocess.processing.dispatcher;
 import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
+import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
+import SatDataCenter.DataExchange.TmTc.Version.ProtoHeadInfo;
 import com.example.common.enums.DataAlarmType;
 import com.example.common.greptime.GreptimeProperties;
 import com.example.dataprocess.alarm.DataAlarmRecorder;
@@ -248,11 +250,21 @@ public class TelemetryResultDispatcher {
                     () -> TelemetryRecordFactory.commandResponse(snapshot, message.getSatCode(),
                             packet.getRawPacket(), processTime));
         }
-        // 第三步：消息独立入队，继续按接口重排并有序发送。
+        // 第三步：使用接收时固定的任务编号组装消息头，无运行中任务时保留默认空值。
+        ProtoHeadInfo.Builder headInfo = ProtoHeadInfo.newBuilder();
+        if (snapshot.getTaskId() != null) {
+            headInfo.setTaskId(snapshot.getTaskId());
+        }
+        TcCommunicateResultMessage response = TcCommunicateResultMessage.newBuilder()
+                .setHeadInfo(headInfo)
+                .addCommandResultMsgs(message)
+                .build();
+
+        // 第四步：按外层消息大小入队，继续按接口重排并有序发送。
         long sequenceNumber = packet.getSequenceNumber();
-        return submitMessage(snapshot, sequenceNumber, message.getSerializedSize(),
+        return submitMessage(snapshot, sequenceNumber, response.getSerializedSize(),
                 "指令响应消息发送", () ->
-                        commandResponseMessageService.send(message,
+                        commandResponseMessageService.send(response,
                                 snapshot.getInterfaceId(), sequenceNumber));
     }
 

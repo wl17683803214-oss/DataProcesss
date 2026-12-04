@@ -1,6 +1,7 @@
 package com.example.dataprocess.service;
 
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
+import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
 import com.example.dataprocess.config.CommandResponseProperties;
 import com.example.dataprocess.protocol.command.CommandResponseResult;
 import org.apache.rocketmq.client.producer.SendResult;
@@ -28,15 +29,16 @@ public class CommandResponseMessageService {
     }
 
     /** 在已有消息线程池内发送原始消息字节，发送异常由调度器统一告警。 */
-    public void send(CommandExecResultMsg message, Long interfaceId, long sequenceNumber) {
-        // 第一步：按采集接口主键选择固定消息队列，五字段消息体和独立主题保持原约定。
+    public void send(TcCommunicateResultMessage response, Long interfaceId, long sequenceNumber) {
+        // 第一步：按采集接口主键选择固定消息队列，发送含任务编号的外层消息。
         SendResult sendResult = rocketMQTemplate.syncSendOrderly(
-                properties.getTopic(), message.toByteArray(), interfaceId.toString());
+                properties.getTopic(), response.toByteArray(), interfaceId.toString());
         // 第二步：代理未确认成功时抛出异常，交给现有消息失败告警处理。
         if (sendResult == null || sendResult.getSendStatus() != SendStatus.SEND_OK) {
             throw new IllegalStateException("指令响应消息发送未获得成功确认");
         }
-        // 第三步：结果用中文展示，消息标识用于联调定位和发送结果追踪。
+        // 第三步：读取本次封装的单条结果，按中文名称记录发送日志。
+        CommandExecResultMsg message = response.getCommandResultMsgs(0);
         LOGGER.info("指令响应消息发送成功，接口编号：{}，包序号：{}，卫星代号：{}，"
                         + "指令代号：{}，指令标识：{}，指令结果：{}，目标主题：{}，消息标识：{}",
                 interfaceId, sequenceNumber, message.getSatCode(), message.getCmSymbol(),

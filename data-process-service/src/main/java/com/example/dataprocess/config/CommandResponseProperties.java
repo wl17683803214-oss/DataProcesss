@@ -14,7 +14,7 @@ import javax.validation.constraints.NotBlank;
 @ConfigurationProperties(prefix = "data-processing.command-response")
 public class CommandResponseProperties {
 
-    /** 指令响应消息主题，发送单指令结果的原始协议缓冲区字节。 */
+    /** 指令响应消息主题，发送含任务编号的外层协议缓冲区消息。 */
     @NotBlank(message = "指令响应消息主题不能为空")
     private String topic = "topic_zl_out_sjcl";
     /** 标准PDXP包头之前的传输头字节数，零表示没有。 */
