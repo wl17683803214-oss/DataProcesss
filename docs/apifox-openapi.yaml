@@ -4198,7 +4198,7 @@ paths:
                     type: string
                   parameterValue:
                     nullable: true
-                    description: 数值或文本，曲线只发送数值
+                    description: "参数展示值：TEXT和TIME类型读取valueText，TIME显示公式转换后的日期时间文本，其他类型读取数值value。"
                   status:
                     type: string
                     nullable: true
@@ -11130,7 +11130,7 @@ components:
                       description: 遥测参数名称
                     parameterValue:
                       nullable: true
-                      description: VALUE_TYPE_TEXT类型返回value_text字符串，其他类型返回value数值；无数据时为空。曲线接口不变。
+                      description: "参数展示值：TEXT和TIME类型读取valueText，TIME显示公式转换后的日期时间文本，其他类型读取数值value。"
                       oneOf:
                       - type: number
                         format: double

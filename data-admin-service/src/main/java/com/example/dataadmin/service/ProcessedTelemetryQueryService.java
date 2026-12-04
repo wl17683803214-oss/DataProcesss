@@ -225,7 +225,9 @@ public class ProcessedTelemetryQueryService {
         if (row.getTelemetryName() != null && !row.getTelemetryName().trim().isEmpty()) {
             result.setParameter(row.getTelemetryName());
         }
-        result.setParameterValue(ValueType.VALUE_TYPE_TEXT.name().equals(row.getValueType())
+        // 文本与时间展示脚本返回的可读文本，时间计数仍保存在数值字段供其他用途读取。
+        result.setParameterValue((ValueType.VALUE_TYPE_TEXT.name().equals(row.getValueType())
+                || ValueType.VALUE_TYPE_TIME.name().equals(row.getValueType()))
                 ? row.getValueText() : row.getValue());
         result.setStatus(row.getStateName());
         if (row.getProcessedAt() != null) {
