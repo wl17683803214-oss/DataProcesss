@@ -119,21 +119,18 @@ public class RpcDataProcessor implements DataProcessor {
         try {
             // 第六步：解析完整遥测消息并记录本帧远程处理完成信息。
             TelemetryMessage result = TelemetryMessage.parseFrom(responseData);
-            // 使用本次处理时间直接组装RPC返回消息的协议头。
-
-            Instant messageTime = Instant.now();
+            // 两个消息时间统一复用PDXP头的发送时间，避免服务器时钟或RPC返回值产生偏差。
             ProtoHeadInfo protoHead = ProtoHeadInfo.newBuilder()
                     .setTopicType(ExchangeTopicType.TEST_DATA_TYPE)
                     .setBussiness(SubTopicName.DATA_SAT_PHYVALUE)
-                    .setMsgTime(Timestamp.newBuilder()
-                            .setSeconds(messageTime.getEpochSecond())
-                            .setNanos(messageTime.getNano()))
+                    .setMsgTime(requestTime)
                     .setTaskId(config.getTaskId() == null ? "" : config.getTaskId())
                     .setMsgSource("数据处理")
                     .build();
             // 返回Proto原码统一使用拆出的中间遥测数据，不依赖RPC返回格式。
             result = result.toBuilder()
                     .setProtoHead(protoHead)
+                    .setTime(requestTime)
                     .setFrameRawData(ByteString.copyFrom(data))
                     .build();
             // 按返回消息的编码匹配采集启动前加载的卫星和通道名称。
