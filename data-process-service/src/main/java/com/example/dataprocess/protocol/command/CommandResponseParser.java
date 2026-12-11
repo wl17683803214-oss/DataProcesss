@@ -60,9 +60,9 @@ public final class CommandResponseParser {
                 .setNanos(sendingTime.getNano())
                 .build();
 
-        // 第七步：卫星代号转十进制字符串，只组装约定的五个字段。
+        // 第七步：卫星代号转不带前缀的大写十六进制字符串，只组装约定的五个字段。
         CommandExecResultMsg resultMessage = CommandExecResultMsg.newBuilder()
-                .setSatCode(Integer.toString(packet.getMissionId()))
+                .setSatCode(String.format(java.util.Locale.ROOT, "%X", packet.getMissionId()))
                 .setSendingResult(result.getProtoResult())
                 .setSendingTime(timestamp)
                 .setCmSymbol(commandSymbol)

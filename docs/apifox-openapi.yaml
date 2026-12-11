@@ -6694,7 +6694,7 @@ components:
           example: 3.82 MB/s
     PdxpCommandResponseData:
       type: object
-      description: 指令响应业务由采集接口rpcEnabled=2确定。按固定32字节PDXP包头及L字段拆包，只检查读取长度边界，包头全部字段按原值读取，VER、SID、DID、BID、FLAG、预留字段、DATE和TIME均不作取值校验。MID转十进制字符串写入sat_code，DATE和TIME按原有北京时间换算规则计算sending_time。数据域依次为任务ID长度2字节、任务ID变长字节、Command_ID长度2字节、Command_ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
+      description: 指令响应业务由采集接口rpcEnabled=2确定。按固定32字节PDXP包头及L字段拆包，只检查读取长度边界，包头全部字段按原值读取，VER、SID、DID、BID、FLAG、预留字段、DATE和TIME均不作取值校验。MID转大写十六进制字符串写入sat_code，DATE和TIME按原有北京时间换算规则计算sending_time。数据域依次为任务ID长度2字节、任务ID变长字节、Command_ID长度2字节、Command_ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
         整数均为小端；字符串按UTF-8字节长度读取，任务ID、Command_ID与指令代号分别使用各自的长度字段。 通过采集接口配置UDP监听地址和端口，rpcEnabled=2且transferProtocol=2，无需协议配置；主题及传输头长度由data-processing.command-response配置。 接收后将单条CommandExecResultMsg封装到TcCommunicateResultMessage并发送到指令响应主题，复用采集接口限速、速率、帧级采集量和处理量。
       required:
       - task_id_length
@@ -6773,7 +6773,7 @@ components:
       properties:
         sat_code:
           type: string
-          description: PDXP包头MID的无符号十进制字符串。
+          description: PDXP包头MID的无符号大写十六进制字符串，无前缀且不补前导零，例如0x0075对应"75"。
           example: '6'
         sending_result:
           type: string

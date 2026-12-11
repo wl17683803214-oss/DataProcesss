@@ -243,11 +243,11 @@ public class TelemetryResultDispatcher {
             TcCommunicateResultMessage response, PdxpParser.PdxpPacket packet) {
         // 第一步：固定接口身份，确保排队期间配置切换不改变消息所属上下文。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        // 第二步：解析成功后按接口缓存完整报文，组装放到实时写入线程。
+        // 第二步：解析成功后按接口缓存完整报文，原始帧继续按十进制卫星代号归档。
         if (realtimeWriter != null) {
             Timestamp processTime = new Timestamp(System.currentTimeMillis());
             realtimeWriter.offer(0, packet.getRawPacketLength(),
-                    () -> TelemetryRecordFactory.commandResponse(snapshot, response.getCommandResultMsgs(0).getSatCode(),
+                    () -> TelemetryRecordFactory.commandResponse(snapshot, Integer.toString(packet.getMissionId()),
                             packet.getRawPacket(), processTime));
         }
         // 第三步：按外层消息大小入队，继续按接口重排并有序发送。
