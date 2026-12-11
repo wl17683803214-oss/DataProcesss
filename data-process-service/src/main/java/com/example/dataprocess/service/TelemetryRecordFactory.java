@@ -55,6 +55,19 @@ public final class TelemetryRecordFactory {
         return new TelemetryRealtimeEvent(frame, Collections.emptyList());
     }
 
+    /** 从无法解析的原报文组装异常整帧，仅用于实时展示。 */
+    public static TelemetryRealtimeEvent parseFailure(Long interfaceId, byte[] raw,
+            long receivedAtMillis, String reason) {
+        // 只记录已知的接口、收包时间和原始字节，未解析出的身份字段留空。
+        TelemetryFrameRecord frame = new TelemetryFrameRecord();
+        frame.setInterfaceId(interfaceId);
+        frame.setSourceTime(new Timestamp(receivedAtMillis));
+        frame.setRaw(raw);
+        frame.setCheckStatus(TelemetryFrameStatus.ABNORMAL.getValue());
+        frame.setParseFailureReason(reason);
+        return new TelemetryRealtimeEvent(frame, Collections.emptyList());
+    }
+
     /** 将解析成功的指令响应组装为仅用于实时展示的正常帧。 */
     public static TelemetryRealtimeEvent commandResponse(CollectInterfaceRuntimeConfig config,
             String satelliteCode, byte[] rawFrame, Timestamp writeTime) {

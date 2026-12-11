@@ -1184,6 +1184,8 @@ FEP文件上传对象存储后发送的文件完成消息：
 
 ### `POST /collection/protocols/update`
 
+编辑已启用的协议配置时，显式传 `enabled: 0` 可在一次请求中禁用并保存其他修改。存在已启用的 HTTP 采集接口绑定时，须先禁用绑定的接口。
+
 入参：
 
 ```jsonc
@@ -1197,7 +1199,7 @@ FEP文件上传对象存储后发送的文件完成消息：
     "encoding": "UTF-8" // 协议字符编码
   },
   "parserClass": "com.example.JsonParser", // 协议解析器实现类的全限定名
-  "enabled": 1 // 是否启用通道：0否 1是。枚举：0 禁用，1 启用
+  "enabled": 0 // 禁用协议配置并保存其他修改
 }
 ```
 
@@ -2471,6 +2473,10 @@ RPC消息的frame_check_status=false时，checkResultName写“异常”；true�
       {
         "value": "RPC_FAILURE",
         "label": "远程处理失败"
+      },
+      {
+        "value": "SATELLITE_TASK_UNMATCHED",
+        "label": "卫星遥测未匹配试验任务"
       },
       {
         "value": "PARAMETER_RANGE",

@@ -441,7 +441,29 @@ public final class PdxpParser {
         }
 
         // TCP 没有消息边界，必须读取到首尾两个 7E 后才交给解析器。
-        return parseTcpFrames(readTcpFrame(inputStream), transportHeaderLength);
+        byte[] rawFrame = readTcpFrame(inputStream);
+        try {
+            return parseTcpFrames(rawFrame, transportHeaderLength);
+        } catch (IOException | IllegalArgumentException exception) {
+            // 已取得完整定界字节时保留原码，供采集端展示解析异常。
+            throw new TcpFrameParseException(rawFrame, exception);
+        }
+    }
+
+    /** 已接收完整定界帧，但反转义或解析失败。 */
+    public static final class TcpFrameParseException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final byte[] rawFrame;
+
+        private TcpFrameParseException(byte[] rawFrame, Exception cause) {
+            super(cause.getMessage(), cause);
+            this.rawFrame = rawFrame;
+        }
+
+        /** 返回反转义之前收到的定界帧原码。 */
+        public byte[] getRawFrame() {
+            return rawFrame.clone();
+        }
     }
 
     /**

@@ -3139,7 +3139,7 @@ paths:
       - 数据采集
       summary: 修改协议配置
       description: |-
-        已启用的协议配置禁止修改，请先通过启用状态接口禁用；修改请求同时传enabled=0也不能绕过，提示：请先禁用协议配置，再执行修改。
+        编辑已启用的协议配置时，显式传enabled=0可同时保存禁用状态和其他修改。传enabled=1或省略该字段会被拒绝。存在已启用的HTTP采集接口绑定时，须先禁用绑定的采集接口。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       requestBody:
         required: true
@@ -4146,9 +4146,10 @@ paths:
       security: [
         ]
       description: |
-        使用原生 WebSocket 连接该地址，握手成功后首条文本消息发送订阅 JSON，令牌放在 accessToken 字段。
+        使用原生 WebSocket 连接该地址，握手成功后首条文本消息发送订阅 JSON，令牌放在 accessToken 字段。实时增量缺口通过同一连接重新发送 snapshot，前端收到 snapshot 应替换当前快照；单帧组装失败不关闭连接。设备告警在可靠解析 BID 后于现有原因详情中显示设备BID，未形成完整报文不猜测BID。
         一条连接订阅一个任务和页面范围。stream 为 processed、curve、normal 或 abnormal。
         normal 和 abnormal 必传正整数 interfaceId，分别接收指定接口的正常帧与异常帧。
+        PDXP拆包或数据域拆分失败的原码作为异常帧加入 abnormal 快照和增量，携带接口编号、接收时间及解析失败原因，仅供实时展示。
         指令响应解析成功后加入对应接口的 normal 快照和增量。设备卫星名称显示报文卫星代号，设备卫星主键为空，通道名称为空串。指令响应仅供实时展示，历史查询不返回。
         processed 先发勾选参数缓存快照，随后发送最新值。curve 先通过历史曲线接口加载，连接后逐点推送数值。
         首包 type 为 snapshot，complete 为 true 时快照完整，后续 type 为 delta。sequence 按连接递增。
@@ -4275,6 +4276,13 @@ paths:
                     type: string
                   checkResultName:
                     type: string
+                  interfaceId:
+                    type: integer
+                    format: int64
+                    description: 解析失败帧所属的采集接口主键
+                  parseFailureReason:
+                    type: string
+                    description: 仅解析失败的实时异常帧返回此原因
                   frameId:
                     type: string
                   frameOrder:
@@ -7432,6 +7440,7 @@ components:
           - PROCESS_QUEUE
           - PROCESS_CONFIG
           - RPC_FAILURE
+          - SATELLITE_TASK_UNMATCHED
           - PARAMETER_RANGE
           - STORAGE_FAILURE
           - MESSAGE_FAILURE
@@ -7460,6 +7469,8 @@ components:
             label: 参数处理失败
           - value: RPC_FAILURE
             label: 远程处理失败
+          - value: SATELLITE_TASK_UNMATCHED
+            label: 卫星遥测未匹配试验任务
           - value: PARAMETER_RANGE
             label: 遥测参数越限
           - value: STORAGE_FAILURE

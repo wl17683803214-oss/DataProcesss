@@ -185,7 +185,13 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler implements A
                     continue;
                 }
                 if (gap) {
-                    connection.stop(RESYNC);
+                    // 数据出现缺口时在原连接内补快照，避免浏览器反复重连。
+                    connection.offer(() -> {
+                        // 重同步必须允许快照重发旧帧，由同一发送线程重置去重游标。
+                        connection.seenFrames.clear();
+                        connection.snapshotFrameOrder = 0;
+                        connection.sendSnapshot(subscription);
+                    });
                 } else if (subscription.matches(batch)) {
                     connection.offer(() -> connection.sendUpdates(subscription, batch));
                 }
@@ -406,6 +412,11 @@ public class TelemetryWebSocketHandler extends TextWebSocketHandler implements A
                 Object view = value.stream == TelemetrySocketStream.NORMAL
                         ? TelemetryFrameAssembler.normal(single).get(0) : TelemetryFrameAssembler.abnormal(single).get(0);
                 ObjectNode payload = mapper.valueToTree(view);
+                // 解析失败帧的接口和原因随快照及增量返回。
+                if (row.getParseFailureReason() != null) {
+                    payload.put("interfaceId", row.getInterfaceId());
+                    payload.put("parseFailureReason", row.getParseFailureReason());
+                }
                 payload.put("frameId", row.getRealtimeId());
                 payload.put("expiresAt", row.getExpiresAt());
                 payload.put("cachedBytes", row.getRealtimeBytes());

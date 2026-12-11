@@ -42,6 +42,10 @@ public class DataAlarmRecorder {
     public synchronized void record(CollectInterfaceRuntimeConfig config, DataAlarmType type,
             String symbol, String parameterName, Long channelId, String rule, String cause) {
         if (config == null) { return; }
+        // 使用现有告警原因字段携带已可靠解析的设备业务标识。
+        if (config.getDeviceBid() != null) {
+            cause = "设备BID：" + config.getDeviceBid() + "；" + value(cause);
+        }
         LocalDateTime now = LocalDateTime.now();
         String key = key(config, type, symbol, channelId);
         DataAlarmRecord record = pending.get(key);

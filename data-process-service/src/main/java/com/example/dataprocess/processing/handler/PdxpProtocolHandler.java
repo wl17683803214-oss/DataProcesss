@@ -4,6 +4,7 @@ import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
 import com.example.common.enums.CollectionDataType;
+import com.example.common.enums.DataAlarmType;
 import com.example.common.enums.TelemetryHeaderPosition;
 import com.example.common.enums.DevicePayloadFormat;
 import com.example.dataprocess.collection.CollectInterfaceStatistics;
@@ -155,9 +156,16 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             BooleanSupplier running) throws IOException {
         while (running.getAsBoolean() && connection.isOpen()) {
             // TCP恢复完整帧时使用与后续业务处理一致的传输头长度。
-            PdxpParser.PdxpPacket packet = connection.receivePdxpPacket(
-                    framingProperties.select(config.getRpcEnabled()).getTransportHeaderLength());
-            submit(config, packet.getRawPacket(), "TCP");
+            try {
+                PdxpParser.PdxpPacket packet = connection.receivePdxpPacket(
+                        framingProperties.select(config.getRpcEnabled()).getTransportHeaderLength());
+                submit(config, packet.getRawPacket(), "TCP");
+            } catch (PdxpParser.TcpFrameParseException exception) {
+                // 已收到完整定界帧时推送原码，连接异常继续交给原有处理逻辑。
+                reportParseFailure(config, exception.getRawFrame(), System.currentTimeMillis(),
+                        "TCP定界帧解析失败：" + exception.getMessage());
+                throw exception;
+            }
         }
     }
 
@@ -194,32 +202,41 @@ public class PdxpProtocolHandler implements ProtocolHandler {
         handle(datagram, 0L, currentTaskCache == null ? null : currentTaskCache.currentSnapshot());
     }
 
+    /** 解析失败时独立记录告警并提交实时异常整帧。 */
+    private void reportParseFailure(CollectInterfaceRuntimeConfig config, byte[] raw,
+            long receivedAtMillis, String reason) {
+        alarm(config, DataAlarmType.PACKET_PARSE, "报文长度：" + raw.length + "；" + reason);
+        resultDispatcher.submitParseFailureFrame(config.getInterfaceId(), raw, receivedAtMillis, reason);
+    }
+
     /** 分开测量线程池排队和协议拆包。 */
     private void handle(ReceivedDatagram datagram, long queuedAt,
             CurrentExperimentTaskCache.Snapshot taskSnapshot) {
         long parseStart = queuedAt == 0L ? 0L : System.nanoTime();
+        // 复用同一份报文字节用于拆包及失败时的实时展示。
+        byte[] raw = datagram.getData();
         List<PdxpParser.PdxpPacket> packets;
         try {
             // 指令响应由接口类型确定，仅按固定包头及长度字段拆包。
             int headerLength = transportHeaderLength(datagram.getInterfaceConfig());
             if (CollectionDataType.require(datagram.getInterfaceConfig().getRpcEnabled())
                     == CollectionDataType.COMMAND_RESPONSE) {
-                packets = PdxpParser.parseTransportUdpByLength(datagram.getData(), headerLength);
+                packets = PdxpParser.parseTransportUdpByLength(raw, headerLength);
             } else {
                 // 设备和卫星复用通用PDXP解析入口，TCP已完成定界及反转义。
-                packets = PdxpParser.parseTransportUdp(datagram.getData(), headerLength);
+                packets = PdxpParser.parseTransportUdp(raw, headerLength);
             }
         } catch (Exception exception) {
-            alarm(datagram.getInterfaceConfig(), com.example.common.enums.DataAlarmType.PACKET_PARSE,
-                    "报文长度：" + datagram.getData().length + "；解析失败：" + exception.getMessage());
+            reportParseFailure(datagram.getInterfaceConfig(), raw, datagram.getReceivedAtMillis(),
+                    "PDXP报文解析失败：" + exception.getMessage());
             LOGGER.error("PDXP报文解析失败，异常帧暂未写入GreptimeDB，接口编号：{}",
                     datagram.getInterfaceConfig().getInterfaceId(), exception);
             return;
         }
 
         if (packets.isEmpty()) {
-            alarm(datagram.getInterfaceConfig(), com.example.common.enums.DataAlarmType.PACKET_PARSE,
-                    "报文长度：" + datagram.getData().length + "；未形成完整报文，当前数据不进入处理链路");
+            reportParseFailure(datagram.getInterfaceConfig(), raw, datagram.getReceivedAtMillis(),
+                    "PDXP报文结构不完整，未形成完整报文");
             LOGGER.warn("PDXP报文结构不完整，异常帧暂未写入GreptimeDB，接口编号：{}",
                     datagram.getInterfaceConfig().getInterfaceId());
             return;
@@ -241,7 +258,8 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             if (dataType == CollectionDataType.COMMAND_RESPONSE) {
                 handleCommandResponse(datagram.getInterfaceConfig(), packet);
             } else {
-                handleNormalPacket(datagram.getInterfaceConfig(), packet, dataType, taskSnapshot);
+                handleNormalPacket(datagram.getInterfaceConfig(), packet, dataType, taskSnapshot,
+                        datagram.getReceivedAtMillis());
             }
         }
     }
@@ -279,10 +297,15 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             CollectInterfaceRuntimeConfig config,
             PdxpParser.PdxpPacket packet,
             CollectionDataType dataType,
-            CurrentExperimentTaskCache.Snapshot taskSnapshot) {
+            CurrentExperimentTaskCache.Snapshot taskSnapshot, long receivedAtMillis) {
         com.example.common.enums.DataAlarmType stage = com.example.common.enums.DataAlarmType.PACKET_PARSE;
         // 只有本地参数处理失败且数据域已成功拆分，才允许保存异常整帧。
         boolean localProcessing = dataType == CollectionDataType.DEVICE;
+        // 每帧独立保留BID，路由匹配失败时也可记录，避免共享配置串帧。
+        if (localProcessing) {
+            config = config.snapshotForTask(config.getTaskId());
+            config.setDeviceBid(packet.getBid());
+        }
         boolean satelliteProcessing = dataType == CollectionDataType.SATELLITE;
         if (satelliteProcessing && taskSnapshot != null && config.getTaskId() != null) {
             // 直接处理已有配置的报文时，先清除可能带入的全局任务编号。
@@ -354,7 +377,15 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             TelemetryMessage telemetryMessage = processedMessage.get();
             if (satelliteProcessing && taskSnapshot != null) {
                 // 使用远程结果中的卫星代号统一设置入库配置和遥测消息头的任务编号。
-                String taskId = taskSnapshot.findSatelliteTaskId(telemetryMessage.getSatCode());
+                String satelliteCode = telemetryMessage.getSatCode().trim();
+                String taskId = taskSnapshot.findSatelliteTaskId(satelliteCode);
+                if (taskId == null) {
+                    // 无归属时记录告警，仍继续校准和发送本帧。
+                    alarm(config, DataAlarmType.SATELLITE_TASK_UNMATCHED,
+                            "卫星代号：" + (satelliteCode.isEmpty() ? "缺失" : satelliteCode)
+                                    + "；包序号：" + packet.getSequenceNumber()
+                                    + "；未找到运行中任务，遥测以空任务编号发送");
+                }
                 config = config.snapshotForTask(taskId);
                 telemetryMessage = telemetryMessage.toBuilder()
                         .setProtoHead(telemetryMessage.getProtoHead().toBuilder()
@@ -397,7 +428,11 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                 saveLocalAbnormalFrame(config, packet);
             }
             // 校准层已记录具体参数时不重复生成接口级告警。
-            if (!(exception instanceof com.example.dataprocess.exception.RecordedDataAlarmException)) {
+            if (!payloadParsed) {
+                // 已拆出完整PDXP帧但数据域失败时，仅推送该帧的原码。
+                reportParseFailure(config, packet.getRawPacket(), receivedAtMillis,
+                        "数据域拆分失败，包序号：" + packet.getSequenceNumber() + "；" + exception.getMessage());
+            } else if (!(exception instanceof com.example.dataprocess.exception.RecordedDataAlarmException)) {
                 alarm(config, stage, "包序号：" + packet.getSequenceNumber() + "；当前帧处理失败：" + exception.getMessage());
             }
             LOGGER.error("正常PDXP帧后续处理失败，接口编号：{}，包序号：{}",

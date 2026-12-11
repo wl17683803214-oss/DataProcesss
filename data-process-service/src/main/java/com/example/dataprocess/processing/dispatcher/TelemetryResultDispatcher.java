@@ -3,6 +3,7 @@ package com.example.dataprocess.processing.dispatcher;
 import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
+import com.example.common.enums.CollectionDataType;
 import com.example.common.enums.DataAlarmType;
 import com.example.common.greptime.GreptimeProperties;
 import com.example.dataprocess.alarm.DataAlarmRecorder;
@@ -117,13 +118,14 @@ public class TelemetryResultDispatcher {
     /** 所需入库任务和消息重排任务均被接受后返回成功，不等待后台完成。 */
     public boolean submit(CollectInterfaceRuntimeConfig config,
             TelemetryMessage message, PdxpParser.PdxpPacket packet) {
-        // 无运行中任务仍完成解析、校准及全局统计，但不存储、推送或发送无归属遥测。
-        if (config.getTaskId() == null || config.getTaskId().trim().isEmpty()) {
+        // 无任务归属时仅卫星遥测继续发送，设备遥测沿用原处理规则。
+        boolean hasTask = config.getTaskId() != null && !config.getTaskId().trim().isEmpty();
+        if (!hasTask && CollectionDataType.require(config.getRpcEnabled()) != CollectionDataType.SATELLITE) {
             return true;
         }
-        // 入库存储和消息发送分别提交，原码帧继续使用单条消息路径。
+        // 只有匹配到任务的遥测才提交实时缓存和历史入库，发送继续复用有序队列。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        boolean storageAccepted = submitDeviceStorage(snapshot, message, packet);
+        boolean storageAccepted = !hasTask || submitDeviceStorage(snapshot, message, packet);
         long sequenceNumber = packet.getSequenceNumber();
         Runnable sendAction = () -> PdxpFrameLogContext.runWithInterface(config,
                 () -> messageService.send(message.toByteArray()));
@@ -265,6 +267,15 @@ public class TelemetryResultDispatcher {
         // 离线调用者自行决定执行策略，已有直接构造入口不额外创建后台线程。
         return execute(messageExecutor, config, sequenceNumber,
                 DataAlarmType.MESSAGE_FAILURE, operation, action::run);
+    }
+
+    /** 解析失败的报文只进入有界的实时缓存队列。 */
+    public void submitParseFailureFrame(Long interfaceId, byte[] raw, long receivedAtMillis, String reason) {
+        // 有有效接口和原码才生成异常整帧，异常告警由报文处理器独立记录。
+        if (realtimeWriter != null && interfaceId != null && interfaceId > 0 && raw.length > 0) {
+            realtimeWriter.offer(0, raw.length,
+                    () -> TelemetryRecordFactory.parseFailure(interfaceId, raw, receivedAtMillis, reason));
+        }
     }
 
     /** 本地解析失败时分别提交异常帧的实时展示与入库任务。 */

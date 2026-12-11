@@ -140,8 +140,9 @@ public class TelemetryRealtimeCacheWriter implements AutoCloseable {
                         batches.put(event.getFrame(), event.getParameters());
                         points += snapshot.points;
                     } catch (RuntimeException exception) {
+                        // 单帧组装失败不代表已发布增量丢失，不触发全局重新同步。
                         skipped.incrementAndGet();
-                        publisher.markGap();
+                        LOGGER.warn("单帧实时缓存组装失败，已跳过当前帧，其他实时连接继续推送", exception);
                     }
                 }
                 writeAndPublish(batches);

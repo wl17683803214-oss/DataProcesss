@@ -62,12 +62,15 @@ public class TelemetryRealtimeCache {
         long expiresAt = System.currentTimeMillis() + retentionMillis();
         for (Map.Entry<TelemetryFrameRecord, List<TelemetryParameterRecord>> batch : batches.entrySet()) {
             TelemetryFrameRecord frame = batch.getKey();
-            String typedKey = parameterKey(frame.getSourceType(),
-                    frame.getSourceIdentity(), frame.getTelemetryType());
-            String allTypesKey = parameterKey(frame.getSourceType(), frame.getSourceIdentity(), null);
-            for (TelemetryParameterRecord row : batch.getValue()) {
-                merge(parameters, typedKey, row);
-                merge(parameters, allTypesKey, row);
+            // 无参数的异常报文只按接口缓存整帧，来源身份可能尚未解析。
+            if (!batch.getValue().isEmpty()) {
+                String typedKey = parameterKey(frame.getSourceType(),
+                        frame.getSourceIdentity(), frame.getTelemetryType());
+                String allTypesKey = parameterKey(frame.getSourceType(), frame.getSourceIdentity(), null);
+                for (TelemetryParameterRecord row : batch.getValue()) {
+                    merge(parameters, typedKey, row);
+                    merge(parameters, allTypesKey, row);
+                }
             }
             // 第二步：每条帧按接口与状态缓存，记录正文保留接收任务，设置独立的到期时间。
             frame.setExpiresAt(expiresAt);

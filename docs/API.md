@@ -171,7 +171,7 @@ Authorization: Bearer <token>
 | GET | `/collection/protocols` | 分页查询协议配置 | 查询：`taskId?`、`protocolType?`、`configName?`（名称模糊匹配）、`enabled?`（0禁用1启用）、`pageNum=1`、`pageSize=10`（最大100） |
 | GET | `/collection/protocols/{id}` | 协议配置详情 | 路径：`id` |
 | POST | `/collection/protocols/create` | 新增协议配置 | `ProtocolSaveRequest` |
-| POST | `/collection/protocols/update` | 修改协议配置；协议已启用时须先通过启停入口禁用，编辑请求同时传禁用状态不能绕过 | `ProtocolSaveRequest`，`id` 必填 |
+| POST | `/collection/protocols/update` | 修改协议配置。已启用的协议可显式传 `enabled=0` 同时禁用并编辑。存在已启用的 HTTP 采集接口绑定时，须先禁用绑定的接口 | `ProtocolSaveRequest`，`id` 必填 |
 | POST | `/collection/protocols/delete` | 删除协议配置；协议已启用时须先禁用；禁用后存在未删除采集接口绑定时仍禁止删除，提示绑定接口名称，不区分接口启用状态 | JSON：`id` |
 | POST | `/collection/protocols/enabled` | 启用/禁用协议配置 | JSON：`id`、`enabled`（0/1） |
 

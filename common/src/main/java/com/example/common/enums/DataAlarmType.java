@@ -10,6 +10,8 @@ public enum DataAlarmType {
     PROCESS_QUEUE("处理队列已满", DataAlarmSource.PROCESSING, 4),
     PROCESS_CONFIG("参数处理失败", DataAlarmSource.PROCESSING, 4),
     RPC_FAILURE("远程处理失败", DataAlarmSource.PROCESSING, 4),
+    /** 卫星遥测已解析，但未找到该卫星的运行中任务。 */
+    SATELLITE_TASK_UNMATCHED("卫星遥测未匹配试验任务", DataAlarmSource.PROCESSING, 2),
     PARAMETER_RANGE("遥测参数越限", DataAlarmSource.PROCESSING, 2),
     STORAGE_FAILURE("数据存储失败", DataAlarmSource.PROCESSING, 4),
     MESSAGE_FAILURE("结果消息发送失败", DataAlarmSource.PROCESSING, 4),

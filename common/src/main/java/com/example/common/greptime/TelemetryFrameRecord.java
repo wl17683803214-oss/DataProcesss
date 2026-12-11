@@ -41,6 +41,18 @@ public class TelemetryFrameRecord {
     private byte[] raw;
     /** 帧检查状态编码。 */
     private String checkStatus;
+    /** 仅解析失败的实时整帧携带原因。 */
+    private String parseFailureReason;
+
+    /** 返回实时异常帧的解析失败原因。 */
+    public String getParseFailureReason() {
+        return parseFailureReason;
+    }
+
+    /** 设置实时异常帧的解析失败原因。 */
+    public void setParseFailureReason(String parseFailureReason) {
+        this.parseFailureReason = parseFailureReason;
+    }
 
     /** 获取源时间。 */
     public Timestamp getSourceTime() {

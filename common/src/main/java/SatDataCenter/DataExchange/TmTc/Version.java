@@ -21,9 +21,9 @@ public final class Version {
   public enum ExchangeTopicType
       implements com.google.protobuf.ProtocolMessageEnum {
     /**
-     * <code>UNSPECIFIED_TYPE = 0;</code>
+     * <code>EX_UNSPECIFIED_TYPE = 0;</code>
      */
-    UNSPECIFIED_TYPE(0),
+    EX_UNSPECIFIED_TYPE(0),
     /**
      * <code>TEST_FILE_TYPE = 1;</code>
      */
@@ -48,9 +48,9 @@ public final class Version {
     ;
 
     /**
-     * <code>UNSPECIFIED_TYPE = 0;</code>
+     * <code>EX_UNSPECIFIED_TYPE = 0;</code>
      */
-    public static final int UNSPECIFIED_TYPE_VALUE = 0;
+    public static final int EX_UNSPECIFIED_TYPE_VALUE = 0;
     /**
      * <code>TEST_FILE_TYPE = 1;</code>
      */
@@ -97,7 +97,7 @@ public final class Version {
      */
     public static ExchangeTopicType forNumber(int value) {
       switch (value) {
-        case 0: return UNSPECIFIED_TYPE;
+        case 0: return EX_UNSPECIFIED_TYPE;
         case 1: return TEST_FILE_TYPE;
         case 2: return TEST_PARAMETER_FILE_TYPE;
         case 3: return TEST_DATA_TYPE;
@@ -165,9 +165,9 @@ public final class Version {
   public enum SubTopicName
       implements com.google.protobuf.ProtocolMessageEnum {
     /**
-     * <code>SUBTOPIC_UNSPECIFIED_TYPE = 0;</code>
+     * <code>SUB_UNSPECIFIED_TYPE = 0;</code>
      */
-    SUBTOPIC_UNSPECIFIED_TYPE(0),
+    SUB_UNSPECIFIED_TYPE(0),
     /**
      * <code>DOCUMENT_TEST_TASK_REQUIREMENT = 1;</code>
      */
@@ -186,7 +186,7 @@ public final class Version {
     DATA_SAT_PHYVALUE(4),
     /**
      * <pre>
-     *参数表，每个分系统会有多张参数表，在head里只定义到分系统级，在数据区里定义到business_id   
+     *参数表，每个分系统会有多张参数表，在head里只定义到分系统级，在数据区里定义到business_id
      * </pre>
      *
      * <code>DATA_SUBSYSTEM_YCHL_PHYVALUE = 5;</code>
@@ -232,9 +232,9 @@ public final class Version {
     ;
 
     /**
-     * <code>SUBTOPIC_UNSPECIFIED_TYPE = 0;</code>
+     * <code>SUB_UNSPECIFIED_TYPE = 0;</code>
      */
-    public static final int SUBTOPIC_UNSPECIFIED_TYPE_VALUE = 0;
+    public static final int SUB_UNSPECIFIED_TYPE_VALUE = 0;
     /**
      * <code>DOCUMENT_TEST_TASK_REQUIREMENT = 1;</code>
      */
@@ -253,7 +253,7 @@ public final class Version {
     public static final int DATA_SAT_PHYVALUE_VALUE = 4;
     /**
      * <pre>
-     *参数表，每个分系统会有多张参数表，在head里只定义到分系统级，在数据区里定义到business_id   
+     *参数表，每个分系统会有多张参数表，在head里只定义到分系统级，在数据区里定义到business_id
      * </pre>
      *
      * <code>DATA_SUBSYSTEM_YCHL_PHYVALUE = 5;</code>
@@ -321,7 +321,7 @@ public final class Version {
      */
     public static SubTopicName forNumber(int value) {
       switch (value) {
-        case 0: return SUBTOPIC_UNSPECIFIED_TYPE;
+        case 0: return SUB_UNSPECIFIED_TYPE;
         case 1: return DOCUMENT_TEST_TASK_REQUIREMENT;
         case 2: return DOCUMENT_TEST_TASK_PLAN;
         case 3: return DOCUMENT_TEST_TASK_EVALUATION_RESULT;
@@ -397,7 +397,7 @@ public final class Version {
 
     /**
      * <pre>
-     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
      * </pre>
      *
      * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -406,7 +406,7 @@ public final class Version {
     int getTopicTypeValue();
     /**
      * <pre>
-     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
      * </pre>
      *
      * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -416,7 +416,7 @@ public final class Version {
 
     /**
      * <pre>
-     *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+     *子主题--名
      * </pre>
      *
      * <code>.SubTopicName bussiness = 2;</code>
@@ -425,13 +425,33 @@ public final class Version {
     int getBussinessValue();
     /**
      * <pre>
-     *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+     *子主题--名
      * </pre>
      *
      * <code>.SubTopicName bussiness = 2;</code>
      * @return The bussiness.
      */
     SubTopicName getBussiness();
+
+    /**
+     * <pre>
+     * 任务id
+     * </pre>
+     *
+     * <code>string task_id = 3;</code>
+     * @return The taskId.
+     */
+    String getTaskId();
+    /**
+     * <pre>
+     * 任务id
+     * </pre>
+     *
+     * <code>string task_id = 3;</code>
+     * @return The bytes for taskId.
+     */
+    com.google.protobuf.ByteString
+        getTaskIdBytes();
 
     /**
      * <pre>
@@ -461,28 +481,14 @@ public final class Version {
     com.google.protobuf.TimestampOrBuilder getMsgTimeOrBuilder();
 
     /**
-     * <pre>
-     * 任务id             试验任务id
-     * </pre>
-     *
-     * <code>string task_id = 5;</code>
-     * @return The taskId.
+     * <code>double msecond_time = 5;</code>
+     * @return The msecondTime.
      */
-    String getTaskId();
-    /**
-     * <pre>
-     * 任务id             试验任务id
-     * </pre>
-     *
-     * <code>string task_id = 5;</code>
-     * @return The bytes for taskId.
-     */
-    com.google.protobuf.ByteString
-        getTaskIdBytes();
+    double getMsecondTime();
 
     /**
      * <pre>
-     *消息来源         数据处理
+     *消息来源
      * </pre>
      *
      * <code>string msg_source = 6;</code>
@@ -491,7 +497,7 @@ public final class Version {
     String getMsgSource();
     /**
      * <pre>
-     *消息来源         数据处理
+     *消息来源
      * </pre>
      *
      * <code>string msg_source = 6;</code>
@@ -561,6 +567,12 @@ public final class Version {
               bussiness_ = rawValue;
               break;
             }
+            case 26: {
+              String s = input.readStringRequireUtf8();
+
+              taskId_ = s;
+              break;
+            }
             case 34: {
               com.google.protobuf.Timestamp.Builder subBuilder = null;
               if (msgTime_ != null) {
@@ -574,10 +586,9 @@ public final class Version {
 
               break;
             }
-            case 42: {
-              String s = input.readStringRequireUtf8();
+            case 41: {
 
-              taskId_ = s;
+              msecondTime_ = input.readDouble();
               break;
             }
             case 50: {
@@ -624,7 +635,7 @@ public final class Version {
     private int topicType_;
     /**
      * <pre>
-     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
      * </pre>
      *
      * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -635,7 +646,7 @@ public final class Version {
     }
     /**
      * <pre>
-     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+     *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
      * </pre>
      *
      * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -651,7 +662,7 @@ public final class Version {
     private int bussiness_;
     /**
      * <pre>
-     *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+     *子主题--名
      * </pre>
      *
      * <code>.SubTopicName bussiness = 2;</code>
@@ -662,7 +673,7 @@ public final class Version {
     }
     /**
      * <pre>
-     *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+     *子主题--名
      * </pre>
      *
      * <code>.SubTopicName bussiness = 2;</code>
@@ -672,6 +683,52 @@ public final class Version {
       @SuppressWarnings("deprecation")
       SubTopicName result = SubTopicName.valueOf(bussiness_);
       return result == null ? SubTopicName.UNRECOGNIZED : result;
+    }
+
+    public static final int TASK_ID_FIELD_NUMBER = 3;
+    private volatile Object taskId_;
+    /**
+     * <pre>
+     * 任务id
+     * </pre>
+     *
+     * <code>string task_id = 3;</code>
+     * @return The taskId.
+     */
+    @Override
+    public String getTaskId() {
+      Object ref = taskId_;
+      if (ref instanceof String) {
+        return (String) ref;
+      } else {
+        com.google.protobuf.ByteString bs = 
+            (com.google.protobuf.ByteString) ref;
+        String s = bs.toStringUtf8();
+        taskId_ = s;
+        return s;
+      }
+    }
+    /**
+     * <pre>
+     * 任务id
+     * </pre>
+     *
+     * <code>string task_id = 3;</code>
+     * @return The bytes for taskId.
+     */
+    @Override
+    public com.google.protobuf.ByteString
+        getTaskIdBytes() {
+      Object ref = taskId_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (String) ref);
+        taskId_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
     }
 
     public static final int MSG_TIME_FIELD_NUMBER = 4;
@@ -712,57 +769,22 @@ public final class Version {
       return getMsgTime();
     }
 
-    public static final int TASK_ID_FIELD_NUMBER = 5;
-    private volatile Object taskId_;
+    public static final int MSECOND_TIME_FIELD_NUMBER = 5;
+    private double msecondTime_;
     /**
-     * <pre>
-     * 任务id             试验任务id
-     * </pre>
-     *
-     * <code>string task_id = 5;</code>
-     * @return The taskId.
+     * <code>double msecond_time = 5;</code>
+     * @return The msecondTime.
      */
     @Override
-    public String getTaskId() {
-      Object ref = taskId_;
-      if (ref instanceof String) {
-        return (String) ref;
-      } else {
-        com.google.protobuf.ByteString bs = 
-            (com.google.protobuf.ByteString) ref;
-        String s = bs.toStringUtf8();
-        taskId_ = s;
-        return s;
-      }
-    }
-    /**
-     * <pre>
-     * 任务id             试验任务id
-     * </pre>
-     *
-     * <code>string task_id = 5;</code>
-     * @return The bytes for taskId.
-     */
-    @Override
-    public com.google.protobuf.ByteString
-        getTaskIdBytes() {
-      Object ref = taskId_;
-      if (ref instanceof String) {
-        com.google.protobuf.ByteString b = 
-            com.google.protobuf.ByteString.copyFromUtf8(
-                (String) ref);
-        taskId_ = b;
-        return b;
-      } else {
-        return (com.google.protobuf.ByteString) ref;
-      }
+    public double getMsecondTime() {
+      return msecondTime_;
     }
 
     public static final int MSG_SOURCE_FIELD_NUMBER = 6;
     private volatile Object msgSource_;
     /**
      * <pre>
-     *消息来源         数据处理
+     *消息来源
      * </pre>
      *
      * <code>string msg_source = 6;</code>
@@ -783,7 +805,7 @@ public final class Version {
     }
     /**
      * <pre>
-     *消息来源         数据处理
+     *消息来源
      * </pre>
      *
      * <code>string msg_source = 6;</code>
@@ -818,17 +840,20 @@ public final class Version {
     @Override
     public void writeTo(com.google.protobuf.CodedOutputStream output)
                         throws java.io.IOException {
-      if (topicType_ != ExchangeTopicType.UNSPECIFIED_TYPE.getNumber()) {
+      if (topicType_ != ExchangeTopicType.EX_UNSPECIFIED_TYPE.getNumber()) {
         output.writeEnum(1, topicType_);
       }
-      if (bussiness_ != SubTopicName.SUBTOPIC_UNSPECIFIED_TYPE.getNumber()) {
+      if (bussiness_ != SubTopicName.SUB_UNSPECIFIED_TYPE.getNumber()) {
         output.writeEnum(2, bussiness_);
+      }
+      if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(taskId_)) {
+        com.google.protobuf.GeneratedMessageV3.writeString(output, 3, taskId_);
       }
       if (msgTime_ != null) {
         output.writeMessage(4, getMsgTime());
       }
-      if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(taskId_)) {
-        com.google.protobuf.GeneratedMessageV3.writeString(output, 5, taskId_);
+      if (Double.doubleToRawLongBits(msecondTime_) != 0) {
+        output.writeDouble(5, msecondTime_);
       }
       if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(msgSource_)) {
         com.google.protobuf.GeneratedMessageV3.writeString(output, 6, msgSource_);
@@ -842,20 +867,24 @@ public final class Version {
       if (size != -1) return size;
 
       size = 0;
-      if (topicType_ != ExchangeTopicType.UNSPECIFIED_TYPE.getNumber()) {
+      if (topicType_ != ExchangeTopicType.EX_UNSPECIFIED_TYPE.getNumber()) {
         size += com.google.protobuf.CodedOutputStream
           .computeEnumSize(1, topicType_);
       }
-      if (bussiness_ != SubTopicName.SUBTOPIC_UNSPECIFIED_TYPE.getNumber()) {
+      if (bussiness_ != SubTopicName.SUB_UNSPECIFIED_TYPE.getNumber()) {
         size += com.google.protobuf.CodedOutputStream
           .computeEnumSize(2, bussiness_);
+      }
+      if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(taskId_)) {
+        size += com.google.protobuf.GeneratedMessageV3.computeStringSize(3, taskId_);
       }
       if (msgTime_ != null) {
         size += com.google.protobuf.CodedOutputStream
           .computeMessageSize(4, getMsgTime());
       }
-      if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(taskId_)) {
-        size += com.google.protobuf.GeneratedMessageV3.computeStringSize(5, taskId_);
+      if (Double.doubleToRawLongBits(msecondTime_) != 0) {
+        size += com.google.protobuf.CodedOutputStream
+          .computeDoubleSize(5, msecondTime_);
       }
       if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(msgSource_)) {
         size += com.google.protobuf.GeneratedMessageV3.computeStringSize(6, msgSource_);
@@ -877,13 +906,16 @@ public final class Version {
 
       if (topicType_ != other.topicType_) return false;
       if (bussiness_ != other.bussiness_) return false;
+      if (!getTaskId()
+          .equals(other.getTaskId())) return false;
       if (hasMsgTime() != other.hasMsgTime()) return false;
       if (hasMsgTime()) {
         if (!getMsgTime()
             .equals(other.getMsgTime())) return false;
       }
-      if (!getTaskId()
-          .equals(other.getTaskId())) return false;
+      if (Double.doubleToLongBits(getMsecondTime())
+          != Double.doubleToLongBits(
+              other.getMsecondTime())) return false;
       if (!getMsgSource()
           .equals(other.getMsgSource())) return false;
       if (!unknownFields.equals(other.unknownFields)) return false;
@@ -901,12 +933,15 @@ public final class Version {
       hash = (53 * hash) + topicType_;
       hash = (37 * hash) + BUSSINESS_FIELD_NUMBER;
       hash = (53 * hash) + bussiness_;
+      hash = (37 * hash) + TASK_ID_FIELD_NUMBER;
+      hash = (53 * hash) + getTaskId().hashCode();
       if (hasMsgTime()) {
         hash = (37 * hash) + MSG_TIME_FIELD_NUMBER;
         hash = (53 * hash) + getMsgTime().hashCode();
       }
-      hash = (37 * hash) + TASK_ID_FIELD_NUMBER;
-      hash = (53 * hash) + getTaskId().hashCode();
+      hash = (37 * hash) + MSECOND_TIME_FIELD_NUMBER;
+      hash = (53 * hash) + com.google.protobuf.Internal.hashLong(
+          Double.doubleToLongBits(getMsecondTime()));
       hash = (37 * hash) + MSG_SOURCE_FIELD_NUMBER;
       hash = (53 * hash) + getMsgSource().hashCode();
       hash = (29 * hash) + unknownFields.hashCode();
@@ -1046,13 +1081,15 @@ public final class Version {
 
         bussiness_ = 0;
 
+        taskId_ = "";
+
         if (msgTimeBuilder_ == null) {
           msgTime_ = null;
         } else {
           msgTime_ = null;
           msgTimeBuilder_ = null;
         }
-        taskId_ = "";
+        msecondTime_ = 0D;
 
         msgSource_ = "";
 
@@ -1084,12 +1121,13 @@ public final class Version {
         ProtoHeadInfo result = new ProtoHeadInfo(this);
         result.topicType_ = topicType_;
         result.bussiness_ = bussiness_;
+        result.taskId_ = taskId_;
         if (msgTimeBuilder_ == null) {
           result.msgTime_ = msgTime_;
         } else {
           result.msgTime_ = msgTimeBuilder_.build();
         }
-        result.taskId_ = taskId_;
+        result.msecondTime_ = msecondTime_;
         result.msgSource_ = msgSource_;
         onBuilt();
         return result;
@@ -1145,12 +1183,15 @@ public final class Version {
         if (other.bussiness_ != 0) {
           setBussinessValue(other.getBussinessValue());
         }
-        if (other.hasMsgTime()) {
-          mergeMsgTime(other.getMsgTime());
-        }
         if (!other.getTaskId().isEmpty()) {
           taskId_ = other.taskId_;
           onChanged();
+        }
+        if (other.hasMsgTime()) {
+          mergeMsgTime(other.getMsgTime());
+        }
+        if (other.getMsecondTime() != 0D) {
+          setMsecondTime(other.getMsecondTime());
         }
         if (!other.getMsgSource().isEmpty()) {
           msgSource_ = other.msgSource_;
@@ -1188,7 +1229,7 @@ public final class Version {
       private int topicType_ = 0;
       /**
        * <pre>
-       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
        * </pre>
        *
        * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -1199,7 +1240,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
        * </pre>
        *
        * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -1214,7 +1255,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
        * </pre>
        *
        * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -1228,7 +1269,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
        * </pre>
        *
        * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -1246,7 +1287,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类     TEST_DATA_TYPE
+       *主题类型，文件类，试验参数类，试验数据类，判读数据类，导调类
        * </pre>
        *
        * <code>.ExchangeTopicType topic_type = 1;</code>
@@ -1262,7 +1303,7 @@ public final class Version {
       private int bussiness_ = 0;
       /**
        * <pre>
-       *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+       *子主题--名
        * </pre>
        *
        * <code>.SubTopicName bussiness = 2;</code>
@@ -1273,7 +1314,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+       *子主题--名
        * </pre>
        *
        * <code>.SubTopicName bussiness = 2;</code>
@@ -1288,7 +1329,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+       *子主题--名
        * </pre>
        *
        * <code>.SubTopicName bussiness = 2;</code>
@@ -1302,7 +1343,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+       *子主题--名
        * </pre>
        *
        * <code>.SubTopicName bussiness = 2;</code>
@@ -1320,7 +1361,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *子主题--名          卫星DATA_SAT_PHYVALUE和设备DATA_SUBSYSTEM_CSCL_PHYVALUE
+       *子主题--名
        * </pre>
        *
        * <code>.SubTopicName bussiness = 2;</code>
@@ -1329,6 +1370,102 @@ public final class Version {
       public Builder clearBussiness() {
         
         bussiness_ = 0;
+        onChanged();
+        return this;
+      }
+
+      private Object taskId_ = "";
+      /**
+       * <pre>
+       * 任务id
+       * </pre>
+       *
+       * <code>string task_id = 3;</code>
+       * @return The taskId.
+       */
+      public String getTaskId() {
+        Object ref = taskId_;
+        if (!(ref instanceof String)) {
+          com.google.protobuf.ByteString bs =
+              (com.google.protobuf.ByteString) ref;
+          String s = bs.toStringUtf8();
+          taskId_ = s;
+          return s;
+        } else {
+          return (String) ref;
+        }
+      }
+      /**
+       * <pre>
+       * 任务id
+       * </pre>
+       *
+       * <code>string task_id = 3;</code>
+       * @return The bytes for taskId.
+       */
+      public com.google.protobuf.ByteString
+          getTaskIdBytes() {
+        Object ref = taskId_;
+        if (ref instanceof String) {
+          com.google.protobuf.ByteString b = 
+              com.google.protobuf.ByteString.copyFromUtf8(
+                  (String) ref);
+          taskId_ = b;
+          return b;
+        } else {
+          return (com.google.protobuf.ByteString) ref;
+        }
+      }
+      /**
+       * <pre>
+       * 任务id
+       * </pre>
+       *
+       * <code>string task_id = 3;</code>
+       * @param value The taskId to set.
+       * @return This builder for chaining.
+       */
+      public Builder setTaskId(
+          String value) {
+        if (value == null) {
+    throw new NullPointerException();
+  }
+  
+        taskId_ = value;
+        onChanged();
+        return this;
+      }
+      /**
+       * <pre>
+       * 任务id
+       * </pre>
+       *
+       * <code>string task_id = 3;</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearTaskId() {
+        
+        taskId_ = getDefaultInstance().getTaskId();
+        onChanged();
+        return this;
+      }
+      /**
+       * <pre>
+       * 任务id
+       * </pre>
+       *
+       * <code>string task_id = 3;</code>
+       * @param value The bytes for taskId to set.
+       * @return This builder for chaining.
+       */
+      public Builder setTaskIdBytes(
+          com.google.protobuf.ByteString value) {
+        if (value == null) {
+    throw new NullPointerException();
+  }
+  checkByteStringIsUtf8(value);
+        
+        taskId_ = value;
         onChanged();
         return this;
       }
@@ -1488,98 +1625,33 @@ public final class Version {
         return msgTimeBuilder_;
       }
 
-      private Object taskId_ = "";
+      private double msecondTime_ ;
       /**
-       * <pre>
-       * 任务id             试验任务id
-       * </pre>
-       *
-       * <code>string task_id = 5;</code>
-       * @return The taskId.
+       * <code>double msecond_time = 5;</code>
+       * @return The msecondTime.
        */
-      public String getTaskId() {
-        Object ref = taskId_;
-        if (!(ref instanceof String)) {
-          com.google.protobuf.ByteString bs =
-              (com.google.protobuf.ByteString) ref;
-          String s = bs.toStringUtf8();
-          taskId_ = s;
-          return s;
-        } else {
-          return (String) ref;
-        }
+      @Override
+      public double getMsecondTime() {
+        return msecondTime_;
       }
       /**
-       * <pre>
-       * 任务id             试验任务id
-       * </pre>
-       *
-       * <code>string task_id = 5;</code>
-       * @return The bytes for taskId.
-       */
-      public com.google.protobuf.ByteString
-          getTaskIdBytes() {
-        Object ref = taskId_;
-        if (ref instanceof String) {
-          com.google.protobuf.ByteString b = 
-              com.google.protobuf.ByteString.copyFromUtf8(
-                  (String) ref);
-          taskId_ = b;
-          return b;
-        } else {
-          return (com.google.protobuf.ByteString) ref;
-        }
-      }
-      /**
-       * <pre>
-       * 任务id             试验任务id
-       * </pre>
-       *
-       * <code>string task_id = 5;</code>
-       * @param value The taskId to set.
+       * <code>double msecond_time = 5;</code>
+       * @param value The msecondTime to set.
        * @return This builder for chaining.
        */
-      public Builder setTaskId(
-          String value) {
-        if (value == null) {
-    throw new NullPointerException();
-  }
-  
-        taskId_ = value;
+      public Builder setMsecondTime(double value) {
+        
+        msecondTime_ = value;
         onChanged();
         return this;
       }
       /**
-       * <pre>
-       * 任务id             试验任务id
-       * </pre>
-       *
-       * <code>string task_id = 5;</code>
+       * <code>double msecond_time = 5;</code>
        * @return This builder for chaining.
        */
-      public Builder clearTaskId() {
+      public Builder clearMsecondTime() {
         
-        taskId_ = getDefaultInstance().getTaskId();
-        onChanged();
-        return this;
-      }
-      /**
-       * <pre>
-       * 任务id             试验任务id
-       * </pre>
-       *
-       * <code>string task_id = 5;</code>
-       * @param value The bytes for taskId to set.
-       * @return This builder for chaining.
-       */
-      public Builder setTaskIdBytes(
-          com.google.protobuf.ByteString value) {
-        if (value == null) {
-    throw new NullPointerException();
-  }
-  checkByteStringIsUtf8(value);
-        
-        taskId_ = value;
+        msecondTime_ = 0D;
         onChanged();
         return this;
       }
@@ -1587,7 +1659,7 @@ public final class Version {
       private Object msgSource_ = "";
       /**
        * <pre>
-       *消息来源         数据处理
+       *消息来源
        * </pre>
        *
        * <code>string msg_source = 6;</code>
@@ -1607,7 +1679,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *消息来源         数据处理
+       *消息来源
        * </pre>
        *
        * <code>string msg_source = 6;</code>
@@ -1628,7 +1700,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *消息来源         数据处理
+       *消息来源
        * </pre>
        *
        * <code>string msg_source = 6;</code>
@@ -1647,7 +1719,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *消息来源         数据处理
+       *消息来源
        * </pre>
        *
        * <code>string msg_source = 6;</code>
@@ -1661,7 +1733,7 @@ public final class Version {
       }
       /**
        * <pre>
-       *消息来源         数据处理
+       *消息来源
        * </pre>
        *
        * <code>string msg_source = 6;</code>
@@ -1759,30 +1831,30 @@ public final class Version {
     String[] descriptorData = {
       "\n\rVersion.proto\032 google/protobuf/descrip" +
       "tor.proto\032\037google/protobuf/timestamp.pro" +
-      "to\"\254\001\n\rProtoHeadInfo\022&\n\ntopic_type\030\001 \001(\016" +
+      "to\"\302\001\n\rProtoHeadInfo\022&\n\ntopic_type\030\001 \001(\016" +
       "2\022.ExchangeTopicType\022 \n\tbussiness\030\002 \001(\0162" +
-      "\r.SubTopicName\022,\n\010msg_time\030\004 \001(\0132\032.googl" +
-      "e.protobuf.Timestamp\022\017\n\007task_id\030\005 \001(\t\022\022\n" +
-      "\nmsg_source\030\006 \001(\t*\243\001\n\021ExchangeTopicType\022" +
-      "\024\n\020UNSPECIFIED_TYPE\020\000\022\022\n\016TEST_FILE_TYPE\020" +
-      "\001\022\034\n\030TEST_PARAMETER_FILE_TYPE\020\002\022\022\n\016TEST_" +
-      "DATA_TYPE\020\003\022\034\n\030TEST_INTERPRETATION_TYPE\020" +
-      "\004\022\024\n\020TEST_ADJUST_TYPE\020\005*\305\003\n\014SubTopicName" +
-      "\022\035\n\031SUBTOPIC_UNSPECIFIED_TYPE\020\000\022\"\n\036DOCUM" +
-      "ENT_TEST_TASK_REQUIREMENT\020\001\022\033\n\027DOCUMENT_" +
-      "TEST_TASK_PLAN\020\002\022(\n$DOCUMENT_TEST_TASK_E" +
-      "VALUATION_RESULT\020\003\022\025\n\021DATA_SAT_PHYVALUE\020" +
-      "\004\022 \n\034DATA_SUBSYSTEM_YCHL_PHYVALUE\020\005\022 \n\034D" +
-      "ATA_SUBSYSTEM_XDMN_PHYVALUE\020\006\022 \n\034DATA_SU" +
-      "BSYSTEM_ZCDX_PHYVALUE\020\007\022 \n\034DATA_SUBSYSTE" +
-      "M_CSCL_PHYVALUE\020\010\022\032\n\026DATA_TASK_CONTROL_I" +
-      "NFO\020\t\022\034\n\030DATA_TASK_CONTROL_RESULT\020\n\022\030\n\024I" +
-      "NTERPRETATION_ALARM\020\013\022\036\n\032INTERPRETATION_" +
-      "RESULT_INFO\020\014\022\030\n\024ADJUST_TASK_SCHEDULE\020\r:" +
-      "5\n\007version\022\037.google.protobuf.MessageOpti" +
-      "ons\030\321\206\003 \001(\t\210\001\001BC\n\037SatDataCenter.DataExch" +
-      "ange.TmTc\252\002\037SatDataCenter.DataExchange.T" +
-      "mTcP\001b\006proto3"
+      "\r.SubTopicName\022\017\n\007task_id\030\003 \001(\t\022,\n\010msg_t" +
+      "ime\030\004 \001(\0132\032.google.protobuf.Timestamp\022\024\n" +
+      "\014msecond_time\030\005 \001(\001\022\022\n\nmsg_source\030\006 \001(\t*" +
+      "\246\001\n\021ExchangeTopicType\022\027\n\023EX_UNSPECIFIED_" +
+      "TYPE\020\000\022\022\n\016TEST_FILE_TYPE\020\001\022\034\n\030TEST_PARAM" +
+      "ETER_FILE_TYPE\020\002\022\022\n\016TEST_DATA_TYPE\020\003\022\034\n\030" +
+      "TEST_INTERPRETATION_TYPE\020\004\022\024\n\020TEST_ADJUS" +
+      "T_TYPE\020\005*\300\003\n\014SubTopicName\022\030\n\024SUB_UNSPECI" +
+      "FIED_TYPE\020\000\022\"\n\036DOCUMENT_TEST_TASK_REQUIR" +
+      "EMENT\020\001\022\033\n\027DOCUMENT_TEST_TASK_PLAN\020\002\022(\n$" +
+      "DOCUMENT_TEST_TASK_EVALUATION_RESULT\020\003\022\025" +
+      "\n\021DATA_SAT_PHYVALUE\020\004\022 \n\034DATA_SUBSYSTEM_" +
+      "YCHL_PHYVALUE\020\005\022 \n\034DATA_SUBSYSTEM_XDMN_P" +
+      "HYVALUE\020\006\022 \n\034DATA_SUBSYSTEM_ZCDX_PHYVALU" +
+      "E\020\007\022 \n\034DATA_SUBSYSTEM_CSCL_PHYVALUE\020\010\022\032\n" +
+      "\026DATA_TASK_CONTROL_INFO\020\t\022\034\n\030DATA_TASK_C" +
+      "ONTROL_RESULT\020\n\022\030\n\024INTERPRETATION_ALARM\020" +
+      "\013\022\036\n\032INTERPRETATION_RESULT_INFO\020\014\022\030\n\024ADJ" +
+      "UST_TASK_SCHEDULE\020\r:5\n\007version\022\037.google." +
+      "protobuf.MessageOptions\030\321\206\003 \001(\t\210\001\001BC\n\037Sa" +
+      "tDataCenter.DataExchange.TmTc\252\002\037SatDataC" +
+      "enter.DataExchange.TmTcb\006proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -1795,7 +1867,7 @@ public final class Version {
     internal_static_ProtoHeadInfo_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessageV3.FieldAccessorTable(
         internal_static_ProtoHeadInfo_descriptor,
-        new String[] { "TopicType", "Bussiness", "MsgTime", "TaskId", "MsgSource", });
+        new String[] { "TopicType", "Bussiness", "TaskId", "MsgTime", "MsecondTime", "MsgSource", });
     version.internalInit(descriptor.getExtensions().get(0));
     com.google.protobuf.DescriptorProtos.getDescriptor();
     com.google.protobuf.TimestampProto.getDescriptor();

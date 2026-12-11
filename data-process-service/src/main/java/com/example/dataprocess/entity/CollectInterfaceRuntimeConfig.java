@@ -12,6 +12,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** 数据处理服务运行采集接口所需的配置快照。 */
 public class CollectInterfaceRuntimeConfig {
+    /** 当前独立帧快照的设备业务标识，不写入共享接口配置。 */
+    private String deviceBid;
+    /** 读取本帧可靠解析出的业务标识。 */
+    public String getDeviceBid() { return deviceBid; }
+    /** 设置独立帧的业务标识。 */
+    public void setDeviceBid(String value) { deviceBid = value; }
     /** 同一次接口同步整体发布字段布局和公式，处理线程每帧只读取一次。 */
     private volatile PdxpDecodePlan pdxpDecodePlan = PdxpDecodePlan.EMPTY;
     /** 多页签设备和JSON参数的只读运行快照。 */
@@ -260,6 +266,7 @@ public class CollectInterfaceRuntimeConfig {
         // 第一步：复制轻量字段，共享只读解析、校准及卫星目录快照。
         CollectInterfaceRuntimeConfig copy = new CollectInterfaceRuntimeConfig();
         copy.interfaceId = interfaceId;
+        copy.deviceBid = deviceBid;
         copy.interfaceName = interfaceName;
         copy.taskId = currentTaskId;
         copy.host = host;

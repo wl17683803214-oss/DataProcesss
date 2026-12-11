@@ -389,9 +389,10 @@ public class DataCollectionServiceImpl implements DataCollectionService {
             ProtocolSaveRequest request) {
         // 先锁定协议行，再核对HTTP绑定，避免类型或任务在绑定过程中发生并发变化。
         CollectProtocolConfig current = getProtocolEntityForUpdate(id);
-        // 已启用协议必须先通过启停入口禁用，禁止编辑请求同时禁用来绕过限制。
-        if (Integer.valueOf(1).equals(current.getEnabled())) {
-            throw new IllegalArgumentException("请先禁用协议配置，再执行修改");
+        // 已启用协议仅在本次明确选择禁用时允许同时修改配置。
+        if (Integer.valueOf(1).equals(current.getEnabled())
+                && !Integer.valueOf(0).equals(request.getEnabled())) {
+            throw new IllegalArgumentException("协议配置已启用，请选择禁用后再保存");
         }
         CollectProtocolConfig config = buildProtocolConfig(id, request);
         // 已绑定HTTP接口的配置必须继续满足JSON类型、所属任务及启用约束。
