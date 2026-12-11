@@ -26,8 +26,8 @@ info:
     每项Telemetry的table_index取tableIndex、tm_symbol及字典键取telemetryCode；公式类型为空或编号未找到对应脚本时，统一输出小端无符号原码及精确文本，value_type为RAW，沿用原码状态检查、校准和入库流程，不因缺少脚本产生参数处理失败告警。已找到脚本但参数无效、执行失败或结果不合法时保留raw_data，value_type为BINARY，不生成计算值，并记录参数处理失败告警，其他参数继续。BINARY和TEXT不参与数值校准，数据库数值为NULL；本地数值或文本参数后续正常处理不再自动恢复PROCESS_CONFIG告警，故障记录和人工处理功能保留。
     PDXP结果MQ发送：设备、卫星和指令响应在处理完成后进入按采集接口主键隔离的内存缓冲，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本接口当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个接口串行发送并以接口主键作为RocketMQ顺序分组；消费端需要配合顺序消费。仅对待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。发送失败保留消息重试，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
     PDXP结果开关：处理服务以greptime.enabled控制正常整帧、异常整帧和参数入库，以data-processing.result.message-order.send-enabled控制遥测与指令响应的实际MQ发送。关闭MQ后仍入队、等待并排序，到期移除且不补发；实时缓存和推送独立运行。两个开关默认开启，修改后重启处理服务生效。
-    设备PDXP数据域格式选JSON时，读取首个任务节点下各链路的SystemParam，任务与链路键名动态读取。遥测代号在协议所选页签内必须能唯一定位一个页签，报文内重复代号按出现顺序保留最后一个值。
-    JSON字符串输出TEXT，按遥测代号配置的日期时间字符串成功解析后输出TIME并保存Unix秒；JSON数值输出DOUBLE，沿用数值状态与报警逻辑。命中多个页签时，每个页签按自身设备身份生成一条遥测消息。
+    设备PDXP数据域格式选JSON时，按包头BID定位协议页签，只在该页签内匹配首个任务节点下各链路SystemParam的遥测代号。任务与链路键名动态读取，报文内重复代号按出现顺序保留最后一个值。
+    JSON字符串输出TEXT，按遥测代号配置的日期时间字符串成功解析后输出TIME并保存Unix秒；JSON数值输出DOUBLE，沿用数值状态与报警逻辑。命中有效参数时生成一条设备遥测消息，Proto的bussinessId取包头BID。
     设备页签导入采用名称_BID。同名且同BID时保留设备主键并覆盖参数。协议配置仍沿用configParams，支持deviceSatelliteIds多选，旧deviceSatelliteId兼容单选。
   version: 2.9.2
 servers:
@@ -2142,7 +2142,7 @@ paths:
                   type: string
                   enum: [RAW, JSON]
                   default: RAW
-                  description: 仅设备PDXP接口使用。原码按BID定位页签，JSON按遥测代号定位。
+                  description: 仅设备PDXP接口使用。原码多选和JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
                 telemetryHeaderPosition:
                   type: integer
                   nullable: true
@@ -2455,7 +2455,7 @@ paths:
                   type: string
                   enum: [RAW, JSON]
                   default: RAW
-                  description: 仅设备PDXP接口使用。原码按BID定位页签，JSON按遥测代号定位。
+                  description: 仅设备PDXP接口使用。原码多选和JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
                 telemetryHeaderPosition:
                   type: integer
                   nullable: true

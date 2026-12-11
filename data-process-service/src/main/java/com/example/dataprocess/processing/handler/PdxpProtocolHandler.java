@@ -334,7 +334,7 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             DataProcessor processor = satelliteProcessing ? rpcProcessor : localProcessor;
             stage = satelliteProcessing
                     ? com.example.common.enums.DataAlarmType.RPC_FAILURE : com.example.common.enums.DataAlarmType.PROCESS_CONFIG;
-            // JSON按遥测代号路由，整包中每个命中设备独立组帧。
+            // JSON按包头BID定位设备页签，只解析该页签的遥测参数。
             if (localProcessing && DevicePayloadFormat.require(config.getDevicePayloadFormat())
                     == DevicePayloadFormat.JSON) {
                 java.util.Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages =
@@ -344,14 +344,14 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                     return;
                 }
                 stage = com.example.common.enums.DataAlarmType.CALIBRATION_RULE;
-                // 复用设备校准和统计，每个消息使用实际页签身份。
-                messages.replaceAll((bound, message) -> {
-                    TelemetryMessage calibrated = calibrationProcessingService.process(bound, message);
-                    statistics.recordWildValue(bound, calibrated.getTelemetriesMap().values().stream()
-                            .filter(telemetry -> telemetry.getIsWildValue()).count());
-                    return calibrated;
-                });
-                if (resultDispatcher.submitDeviceMessages(config, messages, packet)) {
+                // 使用命中页签的设备身份执行校准、统计和结果提交。
+                java.util.Map.Entry<CollectInterfaceRuntimeConfig, TelemetryMessage> entry =
+                        messages.entrySet().iterator().next();
+                CollectInterfaceRuntimeConfig bound = entry.getKey();
+                TelemetryMessage calibrated = calibrationProcessingService.process(bound, entry.getValue());
+                statistics.recordWildValue(bound, calibrated.getTelemetriesMap().values().stream()
+                        .filter(telemetry -> telemetry.getIsWildValue()).count());
+                if (resultDispatcher.submit(bound, calibrated, packet)) {
                     statistics.recordFrameProcessing(config.getTaskId(), config.getInterfaceId());
                 }
                 return;

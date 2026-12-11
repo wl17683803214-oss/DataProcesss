@@ -14,7 +14,6 @@ import java.util.Map;
 /** 接口启动时生成的设备页签和参数路由。 */
 public final class PdxpDeviceRoutes {
     private final Map<String, Sheet> sheetsByBid = new LinkedHashMap<>();
-    private final Map<String, Sheet> sheetsBySymbol = new LinkedHashMap<>();
     private final Map<String, List<DateTimeFormatter>> timeFormats = new LinkedHashMap<>();
 
     /** 按接口格式构建路由并检查无法唯一定位的配置。 */
@@ -22,15 +21,9 @@ public final class PdxpDeviceRoutes {
         if (sheets.isEmpty()) {
             throw new IllegalArgumentException("协议至少选择一个设备页签");
         }
+        // 原码和JSON共用包头BID索引，每个BID只能绑定一个页签。
         for (Sheet sheet : sheets) {
-            if (json) {
-                // JSON根据遥测代号查找所属页签。
-                for (String symbol : sheet.fields.keySet()) {
-                    if (sheetsBySymbol.putIfAbsent(symbol, sheet) != null) {
-                        throw new IllegalArgumentException("JSON遥测代号在多个页签中重复：" + symbol);
-                    }
-                }
-            } else if (sheetsByBid.putIfAbsent(sheet.bid, sheet) != null) {
+            if (sheetsByBid.putIfAbsent(sheet.bid, sheet) != null) {
                 throw new IllegalArgumentException("设备页签BID重复：" + sheet.bid);
             }
         }
@@ -44,18 +37,13 @@ public final class PdxpDeviceRoutes {
         }
     }
 
-    /** 按包头BID定位原码页签。 */
+    /** 按包头BID定位设备页签。 */
     public Sheet byBid(String bid) {
         Sheet sheet = sheetsByBid.get(bid);
         if (sheet == null) {
             throw new IllegalArgumentException("协议未配置包头BID对应的设备页签：" + bid);
         }
         return sheet;
-    }
-
-    /** 按遥测代号定位JSON参数所属页签。 */
-    public Sheet bySymbol(String symbol) {
-        return sheetsBySymbol.get(symbol);
     }
 
     /** 返回时间参数预编译的允许格式。 */

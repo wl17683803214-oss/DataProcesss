@@ -314,9 +314,6 @@ public class DataCollectionServiceImpl implements DataCollectionService {
                 validateHttpProtocol(current.getTaskId(), current.getTransferProtocol(),
                         current.getProtocolConfigId());
             }
-            if (DevicePayloadFormat.JSON.getValue().equals(current.getDevicePayloadFormat())) {
-                validateJsonRouting(getProtocolEntity(current.getProtocolConfigId()));
-            }
             current.setEnabled(enabled);
             validateEnabledEndpointAvailable(current);
         }
@@ -569,28 +566,6 @@ public class DataCollectionServiceImpl implements DataCollectionService {
             throw new IllegalArgumentException(rpcProcessing
                     ? "转发方式只能选择RPC类型的协议配置"
                     : "处理方式只能选择PDXP类型的协议配置");
-        }
-        // JSON无法从参数代号区分跨页签冲突，在保存接口时明确提示。
-        if (!rpcProcessing && BusinessEnums.TransferProtocol.PDXP.getValue().equals(request.getTransferProtocol())
-                && DevicePayloadFormat.require(request.getDevicePayloadFormat()) == DevicePayloadFormat.JSON) {
-            validateJsonRouting(protocol);
-        }
-    }
-
-    /** 校验JSON接口使用的多选页签能够按遥测代号唯一定位。 */
-    private void validateJsonRouting(CollectProtocolConfig protocol) {
-        Map<String, Object> params = readConfigParams(protocol.getConfigParams());
-        Object selected = params == null ? null : params.get("deviceSatelliteIds");
-        if (!(selected instanceof List) || ((List<?>) selected).size() < 2) {
-            return;
-        }
-        List<Long> deviceIds = new ArrayList<>();
-        for (Object id : (List<?>) selected) {
-            deviceIds.add(Long.valueOf(id.toString()));
-        }
-        List<String> conflicts = deviceSatelliteMapper.findDuplicateTelemetrySymbols(deviceIds);
-        if (!conflicts.isEmpty()) {
-            throw new IllegalArgumentException("JSON遥测代号在多个页签中重复：" + String.join("、", conflicts));
         }
     }
 

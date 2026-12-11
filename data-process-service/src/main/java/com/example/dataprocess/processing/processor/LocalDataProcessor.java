@@ -120,7 +120,7 @@ public class LocalDataProcessor implements DataProcessor {
                 .setFrameCheckStatus(true);
     }
 
-    /** 在第一个任务内遍历链路，按遥测代号归入各个设备消息。 */
+    /** 按包头BID定位设备，在第一个任务内遍历链路并组装一条设备消息。 */
     public Map<CollectInterfaceRuntimeConfig, TelemetryMessage> processJson(
             CollectInterfaceRuntimeConfig config, PdxpParser.PdxpPacket packet,
             PdxpDataPayload payload) throws java.io.IOException {
@@ -134,55 +134,56 @@ public class LocalDataProcessor implements DataProcessor {
             throw new IllegalArgumentException("设备JSON首个任务节点必须为对象");
         }
         PdxpDeviceRoutes routes = config.getPdxpDeviceRoutes();
-        Map<PdxpDeviceRoutes.Sheet, Map<String, JsonNode>> valuesBySheet = new LinkedHashMap<>();
+        // 只采集包头BID对应页签中配置的参数。
+        PdxpDeviceRoutes.Sheet sheet = routes.byBid(packet.getBid());
+        Map<String, JsonNode> values = new LinkedHashMap<>();
         long duplicates = 0;
         // 动态遍历链路名称，只采集SystemParam的字符串与数值字段。
         for (JsonNode link : task) {
             Iterator<Map.Entry<String, JsonNode>> parameters = link.path("SystemParam").fields();
             while (parameters.hasNext()) {
                 Map.Entry<String, JsonNode> entry = parameters.next();
-                PdxpDeviceRoutes.Sheet sheet = routes.bySymbol(entry.getKey());
                 JsonNode value = entry.getValue();
-                if (sheet == null || (!value.isTextual() && !value.isNumber())) {
+                if (sheet.field(entry.getKey()) == null || (!value.isTextual() && !value.isNumber())) {
                     continue;
                 }
-                Map<String, JsonNode> values = valuesBySheet.computeIfAbsent(sheet, key -> new LinkedHashMap<>());
                 if (values.put(entry.getKey(), value) != null) {
                     duplicates++;
                 }
             }
         }
         statistics.recordDuplicate(config, duplicates);
+        if (values.isEmpty()) {
+            return java.util.Collections.emptyMap();
+        }
+        // 绑定页签的设备身份，业务标识沿用包头BID。
+        CollectInterfaceRuntimeConfig bound = sheet.bind(config);
+        FrameIdentity identity = frameIdentity(bound);
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
-        Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages = new LinkedHashMap<>();
-        // 每个命中页签使用独立设备身份，避免跨设备混用参数状态或存储路由。
-        for (Map.Entry<PdxpDeviceRoutes.Sheet, Map<String, JsonNode>> group : valuesBySheet.entrySet()) {
-            PdxpDeviceRoutes.Sheet sheet = group.getKey();
-            CollectInterfaceRuntimeConfig bound = sheet.bind(config);
-            TelemetryMessage.Builder message = messageBuilder(bound, data, time, frameIdentity(bound));
-            for (Map.Entry<String, JsonNode> entry : group.getValue().entrySet()) {
-                String symbol = entry.getKey();
-                PdxpProtocolField field = sheet.field(symbol);
-                Telemetry.Builder parameter = Telemetry.newBuilder().setTmSymbol(symbol);
-                if (field.getTableIndex() != null) {
-                    parameter.setTableIndex(field.getTableIndex());
-                }
-                if (text(field.getTelemetryName())) {
-                    parameter.setTmName(field.getTelemetryName().trim());
-                }
-                if (text(field.getSystemName())) {
-                    parameter.setSystemName(field.getSystemName().trim());
-                }
-                if (text(field.getCalibrationFormula())) {
-                    parameter.setCalibrationFormula(field.getCalibrationFormula().trim());
-                }
-                fillJsonValue(bound, parameter, field, entry.getValue(), routes.timeFormats(symbol));
-                message.putTelemetries(symbol, parameter.build());
+        TelemetryMessage.Builder message = messageBuilder(bound, data, time, identity)
+                .setBussinessId(packet.getBid());
+        // 按所选页签的定义填充参数信息并解析参数值。
+        for (Map.Entry<String, JsonNode> entry : values.entrySet()) {
+            String symbol = entry.getKey();
+            PdxpProtocolField field = sheet.field(symbol);
+            Telemetry.Builder parameter = Telemetry.newBuilder().setTmSymbol(symbol);
+            if (field.getTableIndex() != null) {
+                parameter.setTableIndex(field.getTableIndex());
             }
-            messages.put(bound, message.build());
+            if (text(field.getTelemetryName())) {
+                parameter.setTmName(field.getTelemetryName().trim());
+            }
+            if (text(field.getSystemName())) {
+                parameter.setSystemName(field.getSystemName().trim());
+            }
+            if (text(field.getCalibrationFormula())) {
+                parameter.setCalibrationFormula(field.getCalibrationFormula().trim());
+            }
+            fillJsonValue(bound, parameter, field, entry.getValue(), routes.timeFormats(symbol));
+            message.putTelemetries(symbol, parameter.build());
         }
-        return messages;
+        return java.util.Collections.singletonMap(bound, message.build());
     }
 
     /** 按JSON值类型组装参数，数值复用原有状态范围逻辑。 */

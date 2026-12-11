@@ -39,24 +39,6 @@
         where type = #{type} and is_deleted = 0
         order by id
     </select>
-    <!-- 同一页签内重复代号仍按原规则覆盖，只检查跨页签冲突。 -->
-    <select id="findDuplicateTelemetrySymbols" resultType="string">
-        select btrim(telemetry_code) as symbol
-        from telemetry_parse_rule_config
-        where is_deleted = 0 and telemetry_code is not null and btrim(telemetry_code) != ''
-        <choose>
-            <when test="deviceIds != null and deviceIds.size() > 0">
-                and device_satellite_id in
-                <foreach collection="deviceIds" item="deviceId" open="(" separator="," close=")">
-                    #{deviceId}
-                </foreach>
-            </when>
-            <otherwise>and 1 = 0</otherwise>
-        </choose>
-        group by btrim(telemetry_code)
-        having count(distinct device_satellite_id) > 1
-        order by symbol
-    </select>
     <!-- 替换导入时恢复仍存在的设备，避免协议配置中的设备主键失效。 -->
     <update id="restore">
         update device_satellite
