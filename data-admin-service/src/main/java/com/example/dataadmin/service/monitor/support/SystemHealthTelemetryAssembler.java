@@ -30,7 +30,7 @@ public class SystemHealthTelemetryAssembler {
         // 第一步：检查消息身份，避免发送缺少归属信息的遥测帧。
         if (snapshot == null || snapshot.getSampleTime() == null || blank(taskId)
                 || business == null || business == SubTopicName.UNRECOGNIZED
-                || business == SubTopicName.SUBTOPIC_UNSPECIFIED_TYPE || blank(businessId)) {
+                || business == SubTopicName.SUB_UNSPECIFIED_TYPE || blank(businessId)) {
             throw new IllegalArgumentException("健康上报缺少采样时间、任务编号或业务标识");
         }
         Instant now = Instant.now();

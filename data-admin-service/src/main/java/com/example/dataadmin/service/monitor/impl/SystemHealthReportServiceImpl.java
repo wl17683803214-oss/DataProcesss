@@ -144,7 +144,7 @@ public class SystemHealthReportServiceImpl implements SystemHealthReportService 
         // 对未知枚举或未指定枚举拒绝启动上报。
         try {
             SubTopicName value = SubTopicName.valueOf(properties.getMqReport().getBusiness().trim());
-            if (value == SubTopicName.UNRECOGNIZED || value == SubTopicName.SUBTOPIC_UNSPECIFIED_TYPE) {
+            if (value == SubTopicName.UNRECOGNIZED || value == SubTopicName.SUB_UNSPECIFIED_TYPE) {
                 throw new IllegalArgumentException("未指定健康消息业务枚举");
             }
             return value;
