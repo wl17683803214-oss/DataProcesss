@@ -68,7 +68,7 @@ class LocalDataProcessorTest {
         String item = alarmField("加电:[41,43]/断电:[-1,1]/过程:[1,41]", "");
         Telemetry telemetry = process(fields(item), (byte) 42).getTelemetriesOrThrow("电源");
         assertEquals(StateType.STATE_TYPE_NORMAL, telemetry.getStateType());
-        assertEquals(0, telemetry.getStateIndex());
+        assertEquals(1, telemetry.getStateIndex());
         assertEquals("加电", telemetry.getStateName());
     }
 
@@ -78,10 +78,11 @@ class LocalDataProcessorTest {
         Telemetry alarm = process(fields(alarmField("加电:[41,43]", "")), (byte) 50)
                 .getTelemetriesOrThrow("电源");
         assertEquals(StateType.STATE_TYPE_ALARM, alarm.getStateType());
+        assertEquals(0, alarm.getStateIndex());
         Telemetry normal = process(fields(alarmField("", "关闭:[0,0]/开启:[1,1]")), (byte) 1)
                 .getTelemetriesOrThrow("电源");
         assertEquals(StateType.STATE_TYPE_NORMAL, normal.getStateType());
-        assertEquals(1, normal.getStateIndex());
+        assertEquals(2, normal.getStateIndex());
         assertEquals("开启", normal.getStateName());
     }
 

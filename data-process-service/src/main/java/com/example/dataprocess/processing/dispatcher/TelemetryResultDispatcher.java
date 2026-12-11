@@ -2,9 +2,7 @@ package com.example.dataprocess.processing.dispatcher;
 
 import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
-import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
-import SatDataCenter.DataExchange.TmTc.Version.ProtoHeadInfo;
 import com.example.common.enums.DataAlarmType;
 import com.example.common.greptime.GreptimeProperties;
 import com.example.dataprocess.alarm.DataAlarmRecorder;
@@ -240,27 +238,17 @@ public class TelemetryResultDispatcher {
 
     /** 指令响应分别提交实时缓存和消息任务，返回值沿用消息入队统计口径。 */
     public boolean submitCommandResponse(CollectInterfaceRuntimeConfig config,
-            CommandExecResultMsg message, PdxpParser.PdxpPacket packet) {
+            TcCommunicateResultMessage response, PdxpParser.PdxpPacket packet) {
         // 第一步：固定接口身份，确保排队期间配置切换不改变消息所属上下文。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
         // 第二步：解析成功后按接口缓存完整报文，组装放到实时写入线程。
         if (realtimeWriter != null) {
             Timestamp processTime = new Timestamp(System.currentTimeMillis());
             realtimeWriter.offer(0, packet.getRawPacketLength(),
-                    () -> TelemetryRecordFactory.commandResponse(snapshot, message.getSatCode(),
+                    () -> TelemetryRecordFactory.commandResponse(snapshot, response.getCommandResultMsgs(0).getSatCode(),
                             packet.getRawPacket(), processTime));
         }
-        // 第三步：使用接收时固定的任务编号组装消息头，无运行中任务时保留默认空值。
-        ProtoHeadInfo.Builder headInfo = ProtoHeadInfo.newBuilder();
-        if (snapshot.getTaskId() != null) {
-            headInfo.setTaskId(snapshot.getTaskId());
-        }
-        TcCommunicateResultMessage response = TcCommunicateResultMessage.newBuilder()
-                .setHeadInfo(headInfo)
-                .addCommandResultMsgs(message)
-                .build();
-
-        // 第四步：按外层消息大小入队，继续按接口重排并有序发送。
+        // 第三步：按外层消息大小入队，继续按接口重排并有序发送。
         long sequenceNumber = packet.getSequenceNumber();
         return submitMessage(snapshot, sequenceNumber, response.getSerializedSize(),
                 "指令响应消息发送", () ->

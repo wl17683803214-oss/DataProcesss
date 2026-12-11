@@ -458,7 +458,8 @@ public class LocalDataProcessor implements DataProcessor {
         }
         StateMatch match = stateMatch(ranges, value);
         if (match == null) {
-            telemetry.setStateType(StateType.STATE_TYPE_ALARM);
+            // 未命中区间时使用零，命中的区间从一开始编号。
+            telemetry.setStateType(StateType.STATE_TYPE_ALARM).setStateIndex(0);
         } else {
             telemetry.setStateType(StateType.STATE_TYPE_NORMAL)
                     .setStateIndex(match.index)
@@ -485,7 +486,8 @@ public class LocalDataProcessor implements DataProcessor {
                 throw new IllegalArgumentException("状态范围下限不能大于上限：" + states[index]);
             }
             if (value.compareTo(lower) >= 0 && value.compareTo(upper) <= 0) {
-                return new StateMatch(index, matcher.group(1).trim());
+                // 按配置顺序将区间下标转换为从一开始的状态索引。
+                return new StateMatch(index + 1, matcher.group(1).trim());
             }
         }
         return null;

@@ -5,6 +5,7 @@ public enum OperationAction {
     COLLECTION_INTERFACES_UPDATE("/collection/interfaces/update", SystemLogSource.COLLECTION, "修改采集接口"),
     COLLECTION_INTERFACES_DELETE("/collection/interfaces/delete", SystemLogSource.COLLECTION, "删除采集接口"),
     COLLECTION_INTERFACES_ENABLED("/collection/interfaces/enabled", SystemLogSource.COLLECTION, "修改采集接口启用状态"),
+    COLLECTION_INTERFACES_DESCRAMBLE("/collection/interfaces/descramble", SystemLogSource.COLLECTION, "修改卫星采集接口解扰状态"),
     COLLECTION_PROTOCOLS_CREATE("/collection/protocols/create", SystemLogSource.COLLECTION, "创建协议配置"),
     COLLECTION_PROTOCOLS_UPDATE("/collection/protocols/update", SystemLogSource.COLLECTION, "修改协议配置"),
     COLLECTION_PROTOCOLS_DELETE("/collection/protocols/delete", SystemLogSource.COLLECTION, "删除协议配置"),

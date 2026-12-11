@@ -69,6 +69,29 @@ public class CollectInterfaceConfig {
     /** 采集数据类型：0设备、1卫星、2指令响应。 */
     private Integer rpcEnabled;
 
+    /** 分页查询读取的关联协议参数，仅供计算解扰状态。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String rpcConfigParams;
+
+    public String getRpcConfigParams() {
+        return rpcConfigParams;
+    }
+
+    public void setRpcConfigParams(String rpcConfigParams) {
+        this.rpcConfigParams = rpcConfigParams;
+    }
+
+    /** 卫星接口使用关联协议的解扰状态。 */
+    private Boolean descramble;
+
+    public Boolean getDescramble() {
+        return descramble;
+    }
+
+    public void setDescramble(Boolean descramble) {
+        this.descramble = descramble;
+    }
+
     /** 设备PDXP数据域格式，默认原码。 */
     private String devicePayloadFormat;
 

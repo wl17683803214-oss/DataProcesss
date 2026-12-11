@@ -18,6 +18,8 @@ public class ExperimentTask {
     private String taskEvaluation;
     /** 任务优先级。 */
     private Integer taskPriority;
+    /** 本轮试验的卫星代号，保留前导零。 */
+    private String[] testObjects;
     /** 试验方案内部编号。 */
     private String planId;
     /** 试验方案业务编码。 */
@@ -49,6 +51,10 @@ public class ExperimentTask {
     public void setTaskEvaluation(String value) { taskEvaluation = value; }
     public Integer getTaskPriority() { return taskPriority; }
     public void setTaskPriority(Integer value) { taskPriority = value; }
+    /** 获取本轮试验的卫星代号。 */
+    public String[] getTestObjects() { return testObjects; }
+    /** 设置本轮试验的卫星代号。 */
+    public void setTestObjects(String[] value) { testObjects = value; }
     public String getPlanId() { return planId; }
     public void setPlanId(String value) { planId = value; }
     public String getPlanCode() { return planCode; }

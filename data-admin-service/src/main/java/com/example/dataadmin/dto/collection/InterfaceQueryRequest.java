@@ -17,6 +17,19 @@ public class InterfaceQueryRequest {
     /** 按接口类型过滤：1 外部接口，2 内部接口。 */
     private Integer interfaceType;
 
+    /** 按采集数据类型筛选：0设备、1卫星、2指令响应。 */
+    @Min(value = 0, message = "采集数据类型只能为0、1或2")
+    @Max(value = 2, message = "采集数据类型只能为0、1或2")
+    private Integer rpcEnabled;
+
+    public Integer getRpcEnabled() {
+        return rpcEnabled;
+    }
+
+    public void setRpcEnabled(Integer rpcEnabled) {
+        this.rpcEnabled = rpcEnabled;
+    }
+
     /** 传输方式：1 UDP，2 TCP，3 HTTP。 */
     /** 按传输方式过滤：1 UDP，2 TCP，3 HTTP。 */
     private Integer transferType;

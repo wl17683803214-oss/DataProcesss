@@ -128,6 +128,11 @@ public class DataCollectionServiceImpl implements DataCollectionService {
         // 第二步：计算HTTP完整接收地址，累计量直接使用接口表字段。
         for (CollectInterfaceConfig config : records) {
             fillReceiveUrl(config);
+            // 只有卫星接口展示关联协议当前的解扰状态。
+            if (CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE) {
+                config.setDescramble(Boolean.TRUE.equals(
+                        readDescramble(readConfigParams(config.getRpcConfigParams()))));
+            }
         }
         fillCollectionRatesForPage(records);
         // 第三步：返回原有分页结构，附带持久累计量和实时速率。
@@ -260,16 +265,17 @@ public class DataCollectionServiceImpl implements DataCollectionService {
             Long id,
             InterfaceSaveRequest request) {
         CollectInterfaceConfig current = getInterfaceConfig(id);
-        // 已启用接口必须先通过启停入口禁用，禁止编辑请求同时禁用来绕过限制。
-        if (Integer.valueOf(1).equals(current.getEnabled())) {
-            throw new IllegalArgumentException("请先禁用采集接口，再执行修改");
+        // 已启用接口仅在本次明确选择禁用时允许同时修改配置。
+        if (Integer.valueOf(1).equals(current.getEnabled())
+                && !Integer.valueOf(0).equals(request.getEnabled())) {
+            throw new IllegalArgumentException("采集接口已启用，请选择不启用后再保存");
         }
         validateInterfaceRequest(request);
         // 第一步：接口累计量独立保存，编辑不再涉及任务归属。
         CollectInterfaceConfig config = buildInterfaceConfig(id, request);
         // 第二步：修改后的最终启用状态决定是否需要校验监听地址。
         validateEnabledEndpointAvailable(config);
-        // 第三步：数据库再次核对主键和禁用状态，并发修改失败时由事务回滚。
+        // 第三步：一次更新配置和启用状态，由数据库复核启用状态限制。
         try {
             if (interfaceMapper.update(config) == 0) {
                 throw new IllegalArgumentException("采集接口修改失败");
@@ -318,6 +324,29 @@ public class DataCollectionServiceImpl implements DataCollectionService {
             throw new IllegalArgumentException("采集接口启用状态修改失败");
         }
         // 启用开关提交后由后台同步运行状态，当前请求不等待任务启动或停止。
+        interfaceRuntimeSyncService.syncAfterCommit();
+    }
+
+    @Override
+    @Transactional
+    public void updateInterfaceDescramble(Long id, Boolean descramble) {
+        // 根据当前接口绑定定位共享协议，并锁定协议行以避免覆盖并发配置修改。
+        CollectInterfaceConfig config = getInterfaceConfig(id);
+        if (CollectionDataType.require(config.getRpcEnabled()) != CollectionDataType.SATELLITE
+                || config.getProtocolConfigId() == null || descramble == null) {
+            throw new IllegalArgumentException("请选择绑定RPC协议的卫星接口并指定解扰状态");
+        }
+        CollectProtocolConfig protocol = getProtocolEntityForUpdate(config.getProtocolConfigId());
+        if (!BusinessEnums.ProtocolType.RPC.getValue().equals(protocol.getProtocolType())) {
+            throw new IllegalArgumentException("卫星接口关联的协议必须为RPC");
+        }
+        // 只修改解扰值，旧配置缺少该字段时追加，其他参数原样保留。
+        Map<String, Object> params = readConfigParams(protocol.getConfigParams());
+        protocol.setConfigParams(writeConfigParams(withDescramble(params, descramble)));
+        if (protocolMapper.update(protocol) == 0) {
+            throw new IllegalArgumentException("修改解扰状态失败");
+        }
+        // 提交后通知采集服务同步所有使用该协议的接口。
         interfaceRuntimeSyncService.syncAfterCommit();
     }
 
@@ -681,24 +710,27 @@ public class DataCollectionServiceImpl implements DataCollectionService {
     private Map<String, Object> normalizeRpcConfigParams(
             Integer protocolType, Map<String, Object> configParams) {
         // 第一步：只规范RPC配置，其他协议沿用原有动态参数结构。
-        if (!BusinessEnums.ProtocolType.RPC.getValue().equals(protocolType)
-                || configParams == null) {
+        if (!BusinessEnums.ProtocolType.RPC.getValue().equals(protocolType)) {
             return configParams;
         }
         // 第二步：即使没有字段列表，也移除历史本地设备主键。
-        Map<String, Object> cleanedParams = new LinkedHashMap<>(configParams);
+        Map<String, Object> cleanedParams = withDescramble(
+                configParams == null ? Collections.emptyMap() : configParams, null);
         cleanedParams.remove("deviceSatelliteId");
         cleanedParams.remove("deviceSatelliteIds");
         cleanedParams.remove("jsonTimeFormats");
-        if (!(configParams.get("fields") instanceof List)) {
-            return cleanedParams;
-        }
         // 第三步：逐项复制并移除数据类型，自定义字段的其他属性完整保留。
-        List<?> fields = (List<?>) configParams.get("fields");
+        List<?> fields = (List<?>) cleanedParams.get("fields");
         List<Object> cleanedFields = new ArrayList<>(fields.size());
+        // 缺少的固定文本项以空值补齐，供新旧配置在编辑页统一回显。
+        Map<String, String> missingFields = new LinkedHashMap<>();
+        missingFields.put("sat_code", "卫星代号");
+        missingFields.put("channel", "通道代号");
+        missingFields.put("data_source", "数据源");
         for (Object field : fields) {
             if (field instanceof Map) {
                 Map<?, ?> source = (Map<?, ?>) field;
+                missingFields.remove(source.get("field"));
                 Map<Object, Object> cleanedField = new LinkedHashMap<>(source);
                 cleanedField.remove("dataType");
                 cleanedFields.add(cleanedField);
@@ -706,9 +738,65 @@ public class DataCollectionServiceImpl implements DataCollectionService {
                 cleanedFields.add(field);
             }
         }
+        missingFields.forEach((key, label) -> {
+            Map<String, Object> field = new LinkedHashMap<>();
+            field.put("field", key);
+            field.put("fieldName", label);
+            field.put("value", "");
+            cleanedFields.add(field);
+        });
         // 第四步：返回新的动态参数对象，供保存、列表和详情共用。
         cleanedParams.put("fields", cleanedFields);
         return cleanedParams;
+    }
+
+    /** 读取关联协议的解扰值，历史配置缺省时返回空。 */
+    private Object readDescramble(Map<String, Object> params) {
+        Object value = null;
+        if (params.get("fields") instanceof List) {
+            for (Object item : (List<?>) params.get("fields")) {
+                if (item instanceof Map && "descramble".equals(((Map<?, ?>) item).get("field"))) {
+                    value = ((Map<?, ?>) item).get("value");
+                }
+            }
+        }
+        return value;
+    }
+
+    /** 复制协议参数并更新布尔值，同时兼容未配置解扰项的历史数据。 */
+    private Map<String, Object> withDescramble(Map<String, Object> params, Boolean override) {
+        // 无显式覆盖时，保存配置中的布尔值，缺省、空值按关闭处理。
+        Object value = override == null ? readDescramble(params) : override;
+        if (value != null && !"".equals(value) && !(value instanceof Boolean)) {
+            throw new IllegalArgumentException("是否解扰必须为布尔值");
+        }
+        boolean descramble = Boolean.TRUE.equals(value);
+        List<Object> fields = new ArrayList<>();
+        boolean found = false;
+        // 保留其余字段及已有解扰项的展示属性。
+        if (params.get("fields") instanceof List) {
+            for (Object item : (List<?>) params.get("fields")) {
+                if (item instanceof Map && "descramble".equals(((Map<?, ?>) item).get("field"))) {
+                    Map<Object, Object> field = new LinkedHashMap<>((Map<?, ?>) item);
+                    field.put("value", descramble);
+                    fields.add(field);
+                    found = true;
+                } else {
+                    fields.add(item);
+                }
+            }
+        }
+        // 旧配置首次切换时补写协议字段。
+        if (!found) {
+            Map<String, Object> field = new LinkedHashMap<>();
+            field.put("field", "descramble");
+            field.put("fieldName", "是否解扰");
+            field.put("value", descramble);
+            fields.add(field);
+        }
+        Map<String, Object> result = new LinkedHashMap<>(params);
+        result.put("fields", fields);
+        return result;
     }
 
     /**

@@ -15,6 +15,8 @@ import com.example.dataprocess.protocol.rpc.PdxpDeviceRoutes;
 import com.example.common.enums.DevicePayloadFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.example.dataprocess.mapper.CollectInterfaceRuntimeMapper;
 import com.example.dataprocess.processing.handler.ProtocolHandlerRegistry;
 import org.slf4j.Logger;
@@ -316,11 +318,54 @@ public class CollectInterfaceManager implements DisposableBean {
         }
     }
 
+    /** 只有解扰字段变化时继续使用现有卫星采集连接。 */
+    private boolean onlyDescrambleChanged(
+            CollectInterfaceRuntimeConfig current, CollectInterfaceRuntimeConfig next) {
+        if (!Integer.valueOf(CollectionDataType.SATELLITE.getCode()).equals(next.getRpcEnabled())
+                || objectMapper == null) {
+            return false;
+        }
+        try {
+            // 对比快照时去掉可热更新的解扰配置，其他字段继续走原有重启规则。
+            CollectInterfaceRuntimeConfig previous = current.snapshotForTask(current.getTaskId());
+            CollectInterfaceRuntimeConfig updated = next.snapshotForTask(next.getTaskId());
+            previous.setProtocolConfigParams(null);
+            updated.setProtocolConfigParams(null);
+            return previous.hasSameRuntimeSettings(updated)
+                    && withoutDescramble(current.getProtocolConfigParams())
+                            .equals(withoutDescramble(next.getProtocolConfigParams()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            return false;
+        }
+    }
+
+    /** 为运行配置比较移除解扰项，保留其余协议内容。 */
+    private JsonNode withoutDescramble(String params)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        JsonNode config = params == null || params.trim().isEmpty()
+                ? objectMapper.createObjectNode() : objectMapper.readTree(params);
+        if (config instanceof ObjectNode && config.path("fields") instanceof ArrayNode) {
+            ArrayNode fields = (ArrayNode) config.path("fields");
+            for (int index = fields.size() - 1; index >= 0; index--) {
+                if ("descramble".equals(fields.get(index).path("field").asText())) {
+                    fields.remove(index);
+                }
+            }
+            if (fields.isEmpty()) {
+                ((ObjectNode) config).remove("fields");
+            }
+        }
+        return config;
+    }
+
     /** 启动新接口，关键运行配置变化时先停止再重新启动。 */
     private void startOrRestart(CollectInterfaceRuntimeConfig config) {
         RunningInterface current = runningInterfaces.get(config.getInterfaceId());
         if (current != null
-                && current.getConfig().hasSameRuntimeSettings(config)) {
+                && (current.getConfig().hasSameRuntimeSettings(config)
+                || onlyDescrambleChanged(current.getConfig(), config))) {
+            // 发布新协议参数，后续帧读取新解扰值，正在处理的帧保留原快照。
+            current.getConfig().setProtocolConfigParams(config.getProtocolConfigParams());
             // 监听参数未变化时直接替换校准Map和规则开关，避免重启网络监听。
             current.getConfig().setCalibrationConfigMap(
                     config.getCalibrationConfigMap());

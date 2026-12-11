@@ -179,7 +179,7 @@ Authorization: Bearer <token>
 
 `InterfaceSaveRequest`：`id`、`interfaceName`、`interfaceType`、`sendFrom`、`messageContent`、`transferType`、`transferProtocol`、`protocolConfigId`、`host`、`port`、`receivePath`、`enabled`、`rpcEnabled`、`remark`。其中 `transferProtocol` 为整数枚举：1 JSON、2 PDXP、3 FEP；`port` 范围为 1～65535；`rpcEnabled` 为采集数据类型，0设备、1卫星、2指令响应，默认0；`GET /collection/findData` 返回同名枚举，列表和详情的 `rpcEnabledName` 返回中文类型名称。FEP（`transferProtocol=3`）无需传 `rpcEnabled` 和 `protocolConfigId`，后端固定保存为 `0` 和 `null`，切换到FEP或提交旧值时也会清理。HTTP（`transferType=3`）固定JSON传输协议，必须传当前任务下已启用JSON配置的 `protocolConfigId` 和接收路径 `receivePath`；处理开关固定为0，组播地址保存为空，路径在所有未删除HTTP配置中唯一。列表和详情计算返回 `receiveUrl`，访问协议读取 `data-processing.http.scheme`，默认http。HTTP统一入口 `POST /collection/receive/**` 收到合法JSON后，按路径为已启用且未删除的HTTP采集接口累计一次。指令响应（`rpcEnabled=2`）使用UDP（`transferType=1`）和PDXP（`transferProtocol=2`），无需协议配置，保存时清空 `protocolConfigId`；接口启停、监听地址、组播和限速均由采集接口管理。收到完整响应后组装 `CommandExecResultMsg` 的五个字段，经现有有界消息线程池发送到 `data-processing.command-response.topic`；发送任务提交成功后按帧累计处理量，实际发送异常记录消息告警，采集速率和统计沿用现有链路。设备（`rpcEnabled=0`）必须选PDXP协议配置（`protocolType=2`），卫星（`rpcEnabled=1`）必须选RPC协议配置（`protocolType=4`），类型不匹配时拒绝保存。采集接口不再接收或返回 `sheetName`。
 
-UDP单播的 `host` 支持 `0.0.0.0`，表示监听服务所在运行环境的全部IPv4网卡，不依赖容器当前IP；组播仍填写实际网卡地址。已启用的UDP单播接口跨任务检查冲突：端口相同且地址相同或任意一方为 `0.0.0.0` 时禁止重复启用，不同具体地址或不同端口允许；TCP和组播规则保持原样。禁用配置允许重复保存。已启用的采集接口禁止修改，必须先通过启用状态接口禁用；修改请求同时传 `enabled=0` 也不能绕过。禁用后编辑保存时仍可按 `enabled` 决定是否重新启用。Docker桥接部署仍需映射实际使用的UDP端口。
+UDP单播的 `host` 支持 `0.0.0.0`，表示监听服务所在运行环境的全部IPv4网卡，不依赖容器当前IP；组播仍填写实际网卡地址。已启用的UDP单播接口跨任务检查冲突：端口相同且地址相同或任意一方为 `0.0.0.0` 时禁止重复启用，不同具体地址或不同端口允许；TCP和组播规则保持原样。禁用配置允许重复保存。编辑已启用的采集接口时，显式传 `enabled=0` 可一次保存禁用状态和其他配置。传 `enabled=1` 或省略该字段会被拒绝。已禁用接口编辑时可按 `enabled` 决定是否重新启用。Docker桥接部署仍需映射实际使用的UDP端口。
 
 采集接口新增、修改不再接收 `status`，前端只提交 `enabled`；未传 `enabled` 时沿用默认启用。列表和详情返回的 `status`、`statusName` 完全由启用开关决定：`enabled=1` 返回 `status=1`、`statusName=在线`，禁用返回 `status=0`、`statusName=离线`，不提供异常状态。列表的可选 `status` 筛选仅接受 `0`、`1`，实际按 `enabled` 查询，`0` 不会被忽略。`/collection/findData`、`/dashboard/findData` 的状态枚举同步为离线、在线。首页采集总览的在线接口数量按启用接口统计，发送方聚合行有任一启用接口即显示在线、全部禁用显示离线；Redis中的历史状态不影响这些结果。数据库 `status` 列保留兼容，旧记录无需迁移。
 
@@ -253,7 +253,11 @@ PDXP配置选择设备卫星并保留可选的`pdxphead`，参数字段来自设
 }
 ```
 
-RPC字段属性仅包含`field`（标识）、`fieldName`（中文名称）、`value`（配置值）；移除`dataType`。前端使用普通大文本框填写完整JSON对象，其中RPC业务字段为卫星代号`sat_code`、通道代号`channel`、数据源`data_source`，支持额外自定义字段；标识应保持唯一。自定义字段可保存和回显，当前不会发送给远程RPC服务。历史`dataType`在读取时忽略，在查询响应和后续保存时移除。`data`、`sequence`、`send_time`和`length`由每帧PDXP数据动态组装，不放入`configParams`。
+RPC 字段使用 `field`（标识）、`fieldName`（中文名称）、`value`（配置值）。编辑页固定展示卫星代号 `sat_code`、通道代号 `channel`、数据源 `data_source` 和是否解扰 `descramble`。四项可留空、不可删除。是否解扰使用只提供 `true` 和 `false` 的选择控件，提交 JSON 布尔值，默认 `false`。自定义字段可保存和回显，远程 RPC 请求只使用固定字段。`data`、`sequence`、`send_time` 和 `length` 由每帧 PDXP 数据动态组装。
+
+采集接口列表使用 `GET /collection/interfaces?rpcEnabled=1` 按采集数据类型筛选。编码 `0` 为设备、`1` 为卫星、`2` 为指令响应，清空筛选时省略参数。页面在「启用」之前显示「是否解扰」，卫星接口用列表返回的 `descramble` 布尔值回显开关，其他接口显示空值。
+
+切换时调用 `POST /collection/interfaces/descramble`，请求示例为 `{"id":21,"descramble":true}`。操作更新该接口关联的 RPC 协议，旧配置缺项时追加字段。成功后刷新列表，使使用同一协议配置的接口一起更新。失败时恢复原开关并展示接口错误。
 
 采集接口运行同步采用后台串行任务：配置事务提交后即返回，任务执行时读取最新启用列表，连续配置变更合并处理。`POST /collection/interfaces/enabled` 成功表示启用设置已保存，不保证监听已经启动或停止完成；后台执行结果独立进入运行日志和同步告警。已运行且运行配置未变的RPC接口复用基线目录，新启动或运行配置变化时才重新查询。前端变更见[采集接口后台启停说明](前端对接-采集接口后台启停.md)。
 

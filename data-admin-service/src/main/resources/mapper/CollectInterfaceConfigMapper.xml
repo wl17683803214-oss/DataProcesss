@@ -91,6 +91,9 @@
         <if test="interfaceType != null">
             and interface_type = #{interfaceType}
         </if>
+        <if test="rpcEnabled != null">
+            and coalesce(rpc_enabled, 0) = #{rpcEnabled}
+        </if>
         <if test="transferType != null">
             and transfer_type = #{transferType}
         </if>
@@ -119,7 +122,13 @@
             parameterType="com.example.dataadmin.dto.collection.InterfaceQueryRequest"
             resultType="com.example.dataadmin.entity.CollectInterfaceConfig">
         select
-            <include refid="columns"/>
+            <include refid="columns"/>,
+            <!-- 只读取卫星接口绑定的协议参数，避免逐条查询。 -->
+            (select protocol.config_params
+             from collect_protocol_config protocol
+             where protocol.id = collect_interface_config.protocol_config_id
+               and protocol.is_deleted = 0
+               and collect_interface_config.rpc_enabled = 1) as rpc_config_params
         from collect_interface_config
         where is_deleted = 0
         <include refid="queryConditions"/>
@@ -335,8 +344,8 @@
             update_time = current_timestamp
         where id = #{id}
           and is_deleted = 0
-        <!-- 数据库更新时再次确认接口未启用，避免读取后被其他请求启用仍可编辑。 -->
-          and enabled = 0
+        <!-- 目标状态为启用时，数据库再次确认接口当前已禁用，防止并发启用后仍被编辑。 -->
+          and (enabled = 0 or #{enabled} = 0)
         <!-- 全局配置及查询不按试验任务隔离，保留主键与业务范围约束。 -->
         <!-- 全局配置及查询不按试验任务隔离，保留主键与业务范围约束。 -->
     </update>

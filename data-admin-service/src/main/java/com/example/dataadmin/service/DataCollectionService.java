@@ -36,6 +36,9 @@ public interface DataCollectionService {
     /** 修改采集接口启用状态。 */
     void updateInterfaceEnabled(Long id, Integer enabled);
 
+    /** 更新卫星接口关联协议的解扰状态。 */
+    void updateInterfaceDescramble(Long id, Boolean descramble);
+
     /** 按任务、协议类型和名称分页查询协议配置。 */
     PageResult<ProtocolConfigVO> pageProtocolConfigs(ProtocolQueryRequest request);
 

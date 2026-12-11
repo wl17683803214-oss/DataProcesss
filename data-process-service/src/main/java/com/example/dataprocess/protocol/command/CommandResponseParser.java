@@ -1,6 +1,8 @@
 package com.example.dataprocess.protocol.command;
 
 import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
+import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
+import SatDataCenter.DataExchange.TmTc.Version.ProtoHeadInfo;
 import com.example.dataprocess.tool.PdxpParser;
 import com.google.protobuf.Timestamp;
 
@@ -13,7 +15,7 @@ import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 
-/** 将PDXP原始指令响应数据域转换为单指令执行结果消息。 */
+/** 将PDXP原始指令响应数据域转换为包含任务编号的指令响应消息。 */
 public final class CommandResponseParser {
 
     /** 积日和当日时标使用北京时间解释。 */
@@ -23,15 +25,16 @@ public final class CommandResponseParser {
     private CommandResponseParser() {
     }
 
-    /** 按协议顺序读取数据域，只为约定的五个消息字段赋值。 */
-    public static CommandExecResultMsg parse(PdxpParser.PdxpPacket packet) {
+    /** 按协议顺序读取数据域，读取任务编号和单条指令执行结果。 */
+    public static TcCommunicateResultMessage parse(PdxpParser.PdxpPacket packet) {
         // 第一步：接口类型已经确定业务含义，只检查解析对象是否存在。
         if (packet == null) {
             throw new IllegalArgumentException("指令响应协议包不能为空");
         }
 
-        // 第二步：沿用PDXP小端规则，先按两字节长度读取完整指令标识。
+        // 第二步：沿用PDXP小端规则，依次按各自的两字节长度读取任务编号和指令标识。
         ByteBuffer data = ByteBuffer.wrap(packet.getData()).order(ByteOrder.LITTLE_ENDIAN);
+        String taskId = readString(data, "任务ID");
         String commandId = readString(data, "指令标识");
 
         // 第三步：读取四字节指令号，再按声明长度解码指令代号字符串。
@@ -58,12 +61,18 @@ public final class CommandResponseParser {
                 .build();
 
         // 第七步：卫星代号转十进制字符串，只组装约定的五个字段。
-        return CommandExecResultMsg.newBuilder()
+        CommandExecResultMsg resultMessage = CommandExecResultMsg.newBuilder()
                 .setSatCode(Integer.toString(packet.getMissionId()))
                 .setSendingResult(result.getProtoResult())
                 .setSendingTime(timestamp)
                 .setCmSymbol(commandSymbol)
                 .setCommandId(commandId)
+                .build();
+
+        // 第八步：将报文中的任务编号写入消息头，并封装单条指令结果。
+        return TcCommunicateResultMessage.newBuilder()
+                .setHeadInfo(ProtoHeadInfo.newBuilder().setTaskId(taskId))
+                .addCommandResultMsgs(resultMessage)
                 .build();
     }
 

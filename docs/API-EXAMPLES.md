@@ -915,7 +915,7 @@ roleIds=20,21
 处理（`rpcEnabled=0`）只能选择PDXP配置（`protocolType=2`）；转发（`rpcEnabled=1`）只能选择RPC配置（`protocolType=4`）。HTTP固定JSON并选择当前任务下已启用JSON配置；非HTTP、非FEP的两种方式必须选择对应协议配置，类型不匹配时后端拒绝保存。
 UDP接口填写 `multicastIp` 时通过 `host` 指定的本机网卡加入该组播地址；`multicastIp` 为空时使用 `host` 和 `port` 接收单播数据。TCP接口不允许填写 `multicastIp`。
 
-UDP单播的 `host` 支持 `0.0.0.0`，表示监听服务所在运行环境的全部IPv4网卡，不依赖容器当前IP；组播仍填写实际网卡地址。已启用的UDP单播接口跨任务检查冲突：端口相同且地址相同或任意一方为 `0.0.0.0` 时禁止重复启用，不同具体地址或不同端口允许；TCP和组播规则保持原样。禁用配置允许重复保存。已启用的采集接口禁止修改，必须先通过启用状态接口禁用；修改请求同时传 `enabled=0` 也不能绕过。禁用后编辑保存时仍可按 `enabled` 决定是否重新启用。Docker桥接部署仍需映射实际使用的UDP端口。
+UDP单播的 `host` 支持 `0.0.0.0`，表示监听服务所在运行环境的全部IPv4网卡，不依赖容器当前IP；组播仍填写实际网卡地址。已启用的UDP单播接口跨任务检查冲突：端口相同且地址相同或任意一方为 `0.0.0.0` 时禁止重复启用，不同具体地址或不同端口允许；TCP和组播规则保持原样。禁用配置允许重复保存。编辑已启用的采集接口时，显式传 `enabled=0` 可一次保存禁用状态和其他配置。传 `enabled=1` 或省略该字段会被拒绝。已禁用接口编辑时可按 `enabled` 决定是否重新启用。Docker桥接部署仍需映射实际使用的UDP端口。
 
 ```json
 {
@@ -1035,6 +1035,7 @@ HTTP创建与修改的地址、路径及JSON配置规则见[完整前端对接�
             { "field": "sat_code", "fieldName": "卫星代号", "value": "SAT-001" },
             { "field": "channel", "fieldName": "通道代号", "value": "CH-01" },
             { "field": "data_source", "fieldName": "数据源", "value": "telemetry" },
+            { "field": "descramble", "fieldName": "是否解扰", "value": false },
             { "field": "station_code", "fieldName": "站点代号", "value": "ST-01" }
           ]
         },
@@ -1147,6 +1148,11 @@ RPC协议的`configParams`示例，不提交`deviceSatelliteId`，不要求本�
         "field": "data_source",
         "fieldName": "数据源",
         "value": "telemetry"
+      },
+      {
+        "field": "descramble",
+        "fieldName": "是否解扰",
+        "value": false
       }
     ]
   },

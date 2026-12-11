@@ -17,13 +17,19 @@
         order by task_id
     </select>
 
+    <!-- 显式映射卫星代号数组，其余字段沿用驼峰自动映射。 -->
+    <resultMap id="experimentTaskResult" type="com.example.dataadmin.entity.ExperimentTask" autoMapping="true">
+        <result property="testObjects" column="test_objects" typeHandler="org.apache.ibatis.type.ArrayTypeHandler"/>
+    </resultMap>
+
     <!-- 查询全部试验任务，供页面任务筛选框使用。 -->
-    <select id="findAll" resultType="com.example.dataadmin.entity.ExperimentTask">
+    <select id="findAll" resultMap="experimentTaskResult">
         select task_id,
                requirement_id,
                task_name,
                task_evaluation,
                task_priority,
+               test_objects,
                plan_id,
                plan_code,
                flow_instance_id,
@@ -62,6 +68,7 @@
             requirement_id,
             task_name,
             task_priority,
+            test_objects,
             plan_id,
             plan_code,
             flow_instance_id,
@@ -76,6 +83,7 @@
             #{requirementId},
             #{taskName},
             #{taskPriority},
+            coalesce(cast(#{testObjects,jdbcType=ARRAY,typeHandler=org.apache.ibatis.type.ArrayTypeHandler} as text[]), array[]::text[]),
             #{planId},
             #{planCode},
             #{flowInstanceId},
@@ -90,6 +98,14 @@
         set requirement_id = excluded.requirement_id,
             task_name = excluded.task_name,
             task_priority = excluded.task_priority,
+            <choose>
+                <!-- 同轮旧消息未携带代号时保留已保存的快照。 -->
+                <when test="testObjects == null">
+                    test_objects = case when excluded.execution_attempt = experiment_task.execution_attempt
+                                        then experiment_task.test_objects else excluded.test_objects end,
+                </when>
+                <otherwise>test_objects = excluded.test_objects,</otherwise>
+            </choose>
             plan_id = excluded.plan_id,
             plan_code = excluded.plan_code,
             flow_instance_id = excluded.flow_instance_id,
@@ -110,6 +126,7 @@
             requirement_id,
             task_name,
             task_priority,
+            test_objects,
             plan_id,
             plan_code,
             flow_instance_id,
@@ -124,6 +141,7 @@
             #{requirementId},
             #{taskName},
             #{taskPriority},
+            coalesce(cast(#{testObjects,jdbcType=ARRAY,typeHandler=org.apache.ibatis.type.ArrayTypeHandler} as text[]), array[]::text[]),
             #{planId},
             #{planCode},
             #{flowInstanceId},
@@ -138,6 +156,14 @@
         set requirement_id = excluded.requirement_id,
             task_name = excluded.task_name,
             task_priority = excluded.task_priority,
+            <choose>
+                <!-- 同轮旧消息未携带代号时保留已保存的快照。 -->
+                <when test="testObjects == null">
+                    test_objects = case when excluded.execution_attempt = experiment_task.execution_attempt
+                                        then experiment_task.test_objects else excluded.test_objects end,
+                </when>
+                <otherwise>test_objects = excluded.test_objects,</otherwise>
+            </choose>
             plan_id = excluded.plan_id,
             plan_code = excluded.plan_code,
             flow_instance_id = excluded.flow_instance_id,

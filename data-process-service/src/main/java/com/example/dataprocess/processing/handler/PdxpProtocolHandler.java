@@ -2,11 +2,12 @@ package com.example.dataprocess.processing.handler;
 
 import com.example.dataprocess.processing.PdxpTiming;
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
-import SatDataCenter.DataExchange.TmTc.TelecommandMessages.CommandExecResultMsg;
+import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMessage;
 import com.example.common.enums.CollectionDataType;
 import com.example.common.enums.TelemetryHeaderPosition;
 import com.example.common.enums.DevicePayloadFormat;
 import com.example.dataprocess.collection.CollectInterfaceStatistics;
+import com.example.dataprocess.collection.CurrentExperimentTaskCache;
 import com.example.dataprocess.collection.ReceivedDatagram;
 import com.example.dataprocess.config.PdxpFramingProperties;
 import com.example.dataprocess.config.CommandResponseProperties;
@@ -43,7 +44,7 @@ import java.util.function.BooleanSupplier;
 public class PdxpProtocolHandler implements ProtocolHandler {
     /** 全部采集接口共用当前任务缓存，收包时固定归属。 */
     @org.springframework.beans.factory.annotation.Autowired
-    private com.example.dataprocess.collection.CurrentExperimentTaskCache currentTaskCache;
+    private CurrentExperimentTaskCache currentTaskCache;
     /** 运行环境注入同一份拆帧配置，离线构造时保持既有默认长度。 */
     private PdxpFramingProperties framingProperties = new PdxpFramingProperties();
     /** 指令响应保留独立传输头长度，避免套用设备和卫星的遥测拆帧参数。 */
@@ -167,13 +168,19 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             String transferName) {
         // 传输层字节用于秒级速率，采集量要等解析出完整PDXP帧后再累计。
         statistics.recordReceivedBytes(config, packetData.length);
-        // 入队之前读取一次任务，队列积压和后续切换不改变本报文归属。
-        String taskId = currentTaskCache == null ? config.getTaskId() : currentTaskCache.currentTaskId();
+        // 入队前固定任务快照，卫星遥测在解析到实际代号后从该快照匹配。
+        CurrentExperimentTaskCache.Snapshot taskSnapshot =
+                currentTaskCache == null ? null : currentTaskCache.currentSnapshot();
+        String taskId = config.getTaskId();
+        if (taskSnapshot != null) {
+            taskId = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE
+                    ? null : taskSnapshot.getTaskId();
+        }
         ReceivedDatagram datagram = new ReceivedDatagram(config.snapshotForTask(taskId), packetData);
         try {
             // 开启计时后才记录入队起点，拆包成功后按包序号判断是否输出。
             long queuedAt = timingLog.isEnabled() ? System.nanoTime() : 0L;
-            dataProcessExecutor.execute(() -> handle(datagram, queuedAt));
+            dataProcessExecutor.execute(() -> handle(datagram, queuedAt, taskSnapshot));
         } catch (RejectedExecutionException exception) {
             alarm(config, com.example.common.enums.DataAlarmType.PROCESS_QUEUE, "处理线程池已满，当前报文被拒绝");
             LOGGER.error("数据处理线程池已满，本次PDXP {}报文已拒绝，接口编号：{}",
@@ -183,11 +190,13 @@ public class PdxpProtocolHandler implements ProtocolHandler {
 
     /** 解析一个传输报文，并逐个处理其中的PDXP包。 */
     public void handle(ReceivedDatagram datagram) {
-        handle(datagram, 0L);
+        // 直接处理报文时同样固定一次任务快照。
+        handle(datagram, 0L, currentTaskCache == null ? null : currentTaskCache.currentSnapshot());
     }
 
     /** 分开测量线程池排队和协议拆包。 */
-    private void handle(ReceivedDatagram datagram, long queuedAt) {
+    private void handle(ReceivedDatagram datagram, long queuedAt,
+            CurrentExperimentTaskCache.Snapshot taskSnapshot) {
         long parseStart = queuedAt == 0L ? 0L : System.nanoTime();
         List<PdxpParser.PdxpPacket> packets;
         try {
@@ -223,14 +232,16 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                 PdxpTiming.log(interfaceId, packet.getSequenceNumber(), "处理排队", parseStart - queuedAt);
                 PdxpTiming.log(interfaceId, packet.getSequenceNumber(), "PDXP拆包", parseEnd - parseStart);
             }
-            // 一个UDP报文可能包含多帧，必须按解析出的完整PDXP帧逐个统计。
-            statistics.recordCollection(datagram.getInterfaceConfig());
+            // 卫星帧在获得归属后累计采集量，其他帧按收包时的任务累计。
+            CollectionDataType dataType = CollectionDataType.require(datagram.getInterfaceConfig().getRpcEnabled());
+            if (dataType != CollectionDataType.SATELLITE) {
+                statistics.recordCollection(datagram.getInterfaceConfig());
+            }
             // 先按采集类型分流，指令响应直接组装并发送消息。
-            if (CollectionDataType.require(datagram.getInterfaceConfig().getRpcEnabled())
-                    == CollectionDataType.COMMAND_RESPONSE) {
+            if (dataType == CollectionDataType.COMMAND_RESPONSE) {
                 handleCommandResponse(datagram.getInterfaceConfig(), packet);
             } else {
-                handleNormalPacket(datagram.getInterfaceConfig(), packet);
+                handleNormalPacket(datagram.getInterfaceConfig(), packet, dataType, taskSnapshot);
             }
         }
     }
@@ -248,8 +259,8 @@ public class PdxpProtocolHandler implements ProtocolHandler {
     private void handleCommandResponse(CollectInterfaceRuntimeConfig config,
             PdxpParser.PdxpPacket packet) {
         try {
-            // 第一步：复用既有固定协议解析器，只组装约定的五个消息字段。
-            CommandExecResultMsg message = CommandResponseParser.parse(packet);
+            // 第一步：解析报文中的任务编号和指令执行结果，组装发送消息。
+            TcCommunicateResultMessage message = CommandResponseParser.parse(packet);
             // 第二步：发送任务被接受后累计一次帧级处理量，与遥测异步统计口径一致。
             if (resultDispatcher.submitCommandResponse(config, message, packet)) {
                 statistics.recordFrameProcessing(config.getTaskId(), config.getInterfaceId());
@@ -266,10 +277,17 @@ public class PdxpProtocolHandler implements ProtocolHandler {
     /** 完成业务处理后分别提交入库和消息任务，再累计业务处理量。 */
     private void handleNormalPacket(
             CollectInterfaceRuntimeConfig config,
-            PdxpParser.PdxpPacket packet) {
+            PdxpParser.PdxpPacket packet,
+            CollectionDataType dataType,
+            CurrentExperimentTaskCache.Snapshot taskSnapshot) {
         com.example.common.enums.DataAlarmType stage = com.example.common.enums.DataAlarmType.PACKET_PARSE;
         // 只有本地参数处理失败且数据域已成功拆分，才允许保存异常整帧。
-        boolean localProcessing = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.DEVICE;
+        boolean localProcessing = dataType == CollectionDataType.DEVICE;
+        boolean satelliteProcessing = dataType == CollectionDataType.SATELLITE;
+        if (satelliteProcessing && taskSnapshot != null && config.getTaskId() != null) {
+            // 直接处理已有配置的报文时，先清除可能带入的全局任务编号。
+            config = config.snapshotForTask(null);
+        }
         boolean payloadParsed = false;
         // 告警组件随后报错时也不重复提交同一异常整帧。
         boolean abnormalFrameAttempted = false;
@@ -290,9 +308,8 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                         System.nanoTime() - payloadStart);
             }
             // 第二步：业务处理器与拆帧长度均使用同一远程开关选择。
-            DataProcessor processor = CollectionDataType.require(config.getRpcEnabled())
-                    == CollectionDataType.SATELLITE ? rpcProcessor : localProcessor;
-            stage = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE
+            DataProcessor processor = satelliteProcessing ? rpcProcessor : localProcessor;
+            stage = satelliteProcessing
                     ? com.example.common.enums.DataAlarmType.RPC_FAILURE : com.example.common.enums.DataAlarmType.PROCESS_CONFIG;
             // JSON按遥测代号路由，整包中每个命中设备独立组帧。
             if (localProcessing && DevicePayloadFormat.require(config.getDevicePayloadFormat())
@@ -335,6 +352,15 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             }
 
             TelemetryMessage telemetryMessage = processedMessage.get();
+            if (satelliteProcessing && taskSnapshot != null) {
+                // 使用远程结果中的卫星代号统一设置入库配置和遥测消息头的任务编号。
+                String taskId = taskSnapshot.findSatelliteTaskId(telemetryMessage.getSatCode());
+                config = config.snapshotForTask(taskId);
+                telemetryMessage = telemetryMessage.toBuilder()
+                        .setProtoHead(telemetryMessage.getProtoHead().toBuilder()
+                                .setTaskId(taskId == null ? "" : taskId))
+                        .build();
+            }
             // 本地及远程结果保留参数状态，范围越限不写入或恢复告警管理记录。
             stage = com.example.common.enums.DataAlarmType.CALIBRATION_RULE;
             // 第三步：按每个遥测参数携带的校准公式执行野值检测。
@@ -376,6 +402,11 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             }
             LOGGER.error("正常PDXP帧后续处理失败，接口编号：{}，包序号：{}",
                     config.getInterfaceId(), packet.getSequenceNumber(), exception);
+        } finally {
+            // 完整卫星帧只累计一次采集量，未匹配的帧计入无任务归属。
+            if (satelliteProcessing) {
+                statistics.recordCollection(config);
+            }
         }
     }
 

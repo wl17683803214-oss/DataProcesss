@@ -3,6 +3,7 @@ package com.example.dataadmin.controller;
 import com.example.common.response.ApiResponse;
 import com.example.common.response.PageResult;
 import com.example.dataadmin.dto.IdRequest;
+import com.example.dataadmin.dto.collection.DescrambleUpdateRequest;
 import com.example.dataadmin.dto.collection.EnabledUpdateRequest;
 import com.example.dataadmin.dto.collection.InterfaceQueryRequest;
 import com.example.dataadmin.dto.collection.InterfaceSaveRequest;
@@ -103,6 +104,14 @@ public class DataCollectionController {
         dataCollectionService.updateInterfaceEnabled(
                 request.getId(),
                 request.getEnabled());
+        return ApiResponse.success();
+    }
+
+    /** 切换卫星接口关联协议的解扰状态。 */
+    @PostMapping("/interfaces/descramble")
+    public ApiResponse<Void> updateInterfaceDescramble(
+            @Valid @RequestBody DescrambleUpdateRequest request) {
+        dataCollectionService.updateInterfaceDescramble(request.getId(), request.getDescramble());
         return ApiResponse.success();
     }
 

@@ -15,7 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 试验任务查询服务实现。
@@ -93,6 +95,15 @@ public class ExperimentTaskServiceImpl implements ExperimentTaskService {
                 ? event.getTaskName().trim()
                 : event.getTaskId().trim());
         task.setTaskPriority(event.getTaskPriority());
+        // 清理空白和重复代号，区分未传字段与显式空数组。
+        String[] testObjects = event.getTestObjects();
+        if (testObjects != null) {
+            task.setTestObjects(Arrays.stream(testObjects)
+                    .map(this::trimToNull)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toArray(String[]::new));
+        }
         task.setPlanId(trimToNull(event.getPlanId()));
         task.setPlanCode(trimToNull(event.getPlanCode()));
         task.setFlowInstanceId(trimToNull(event.getFlowInstanceId()));

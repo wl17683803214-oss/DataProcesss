@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS experiment_task (
     task_name VARCHAR(100) NOT NULL,
     task_evaluation TEXT,
     task_priority INT,
+    test_objects TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     plan_id VARCHAR(100),
     plan_code VARCHAR(100),
     flow_instance_id VARCHAR(100),
@@ -28,6 +29,7 @@ COMMENT ON COLUMN experiment_task.requirement_id IS '关联需求业务编号';
 COMMENT ON COLUMN experiment_task.task_name IS '试验任务名称';
 COMMENT ON COLUMN experiment_task.task_evaluation IS '手动填写的试验任务评估内容';
 COMMENT ON COLUMN experiment_task.task_priority IS '任务优先级，取值1至9';
+COMMENT ON COLUMN experiment_task.test_objects IS '本轮试验的卫星代号列表，保留前导零';
 COMMENT ON COLUMN experiment_task.plan_id IS '试验方案内部编号';
 COMMENT ON COLUMN experiment_task.plan_code IS '试验方案业务编码';
 COMMENT ON COLUMN experiment_task.flow_instance_id IS '流程实例内部编号';

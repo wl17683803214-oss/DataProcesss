@@ -134,6 +134,16 @@ public final class Tm {
      */
     com.google.protobuf.ByteString
         getDataSourceBytes();
+
+    /**
+     * <pre>
+     * 解扰标志
+     * </pre>
+     *
+     * <code>bool descramble = 8;</code>
+     * @return The descramble.
+     */
+    boolean getDescramble();
   }
   /**
    * <pre>
@@ -232,6 +242,11 @@ public final class Tm {
               String s = input.readStringRequireUtf8();
 
               dataSource_ = s;
+              break;
+            }
+            case 64: {
+
+              descramble_ = input.readBool();
               break;
             }
             default: {
@@ -489,6 +504,21 @@ public final class Tm {
       }
     }
 
+    public static final int DESCRAMBLE_FIELD_NUMBER = 8;
+    private boolean descramble_;
+    /**
+     * <pre>
+     * 解扰标志
+     * </pre>
+     *
+     * <code>bool descramble = 8;</code>
+     * @return The descramble.
+     */
+    @Override
+    public boolean getDescramble() {
+      return descramble_;
+    }
+
     private byte memoizedIsInitialized = -1;
     @Override
     public final boolean isInitialized() {
@@ -524,6 +554,9 @@ public final class Tm {
       if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(dataSource_)) {
         com.google.protobuf.GeneratedMessageV3.writeString(output, 7, dataSource_);
       }
+      if (descramble_ != false) {
+        output.writeBool(8, descramble_);
+      }
       unknownFields.writeTo(output);
     }
 
@@ -558,6 +591,10 @@ public final class Tm {
       if (!com.google.protobuf.GeneratedMessageV3.isStringEmpty(dataSource_)) {
         size += com.google.protobuf.GeneratedMessageV3.computeStringSize(7, dataSource_);
       }
+      if (descramble_ != false) {
+        size += com.google.protobuf.CodedOutputStream
+          .computeBoolSize(8, descramble_);
+      }
       size += unknownFields.getSerializedSize();
       memoizedSize = size;
       return size;
@@ -590,6 +627,8 @@ public final class Tm {
           != other.getLength()) return false;
       if (!getDataSource()
           .equals(other.getDataSource())) return false;
+      if (getDescramble()
+          != other.getDescramble()) return false;
       if (!unknownFields.equals(other.unknownFields)) return false;
       return true;
     }
@@ -618,6 +657,9 @@ public final class Tm {
       hash = (53 * hash) + getLength();
       hash = (37 * hash) + DATA_SOURCE_FIELD_NUMBER;
       hash = (53 * hash) + getDataSource().hashCode();
+      hash = (37 * hash) + DESCRAMBLE_FIELD_NUMBER;
+      hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+          getDescramble());
       hash = (29 * hash) + unknownFields.hashCode();
       memoizedHashCode = hash;
       return hash;
@@ -773,6 +815,8 @@ public final class Tm {
 
         dataSource_ = "";
 
+        descramble_ = false;
+
         return this;
       }
 
@@ -810,6 +854,7 @@ public final class Tm {
         result.sequence_ = sequence_;
         result.length_ = length_;
         result.dataSource_ = dataSource_;
+        result.descramble_ = descramble_;
         onBuilt();
         return result;
       }
@@ -881,6 +926,9 @@ public final class Tm {
         if (!other.getDataSource().isEmpty()) {
           dataSource_ = other.dataSource_;
           onChanged();
+        }
+        if (other.getDescramble() != false) {
+          setDescramble(other.getDescramble());
         }
         this.mergeUnknownFields(other.unknownFields);
         onChanged();
@@ -1482,6 +1530,49 @@ public final class Tm {
   checkByteStringIsUtf8(value);
         
         dataSource_ = value;
+        onChanged();
+        return this;
+      }
+
+      private boolean descramble_ ;
+      /**
+       * <pre>
+       * 解扰标志
+       * </pre>
+       *
+       * <code>bool descramble = 8;</code>
+       * @return The descramble.
+       */
+      @Override
+      public boolean getDescramble() {
+        return descramble_;
+      }
+      /**
+       * <pre>
+       * 解扰标志
+       * </pre>
+       *
+       * <code>bool descramble = 8;</code>
+       * @param value The descramble to set.
+       * @return This builder for chaining.
+       */
+      public Builder setDescramble(boolean value) {
+        
+        descramble_ = value;
+        onChanged();
+        return this;
+      }
+      /**
+       * <pre>
+       * 解扰标志
+       * </pre>
+       *
+       * <code>bool descramble = 8;</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearDescramble() {
+        
+        descramble_ = false;
         onChanged();
         return this;
       }
@@ -6362,32 +6453,33 @@ public final class Tm {
     String[] descriptorData = {
       "\n\010tm.proto\022\020tm.processing.v1\032\037google/pro" +
       "tobuf/timestamp.proto\032\027TelemetryMessages" +
-      ".proto\032\rVersion.proto\"\256\001\n\014FrameRequest\022\020" +
+      ".proto\032\rVersion.proto\"\302\001\n\014FrameRequest\022\020" +
       "\n\010sat_code\030\001 \001(\t\022\017\n\007channel\030\002 \001(\t\022\014\n\004dat" +
       "a\030\003 \001(\014\022-\n\tsend_time\030\004 \001(\0132\032.google.prot" +
       "obuf.Timestamp\022\020\n\010sequence\030\005 \001(\004\022\016\n\006leng" +
-      "th\030\006 \001(\005\022\023\n\013data_source\030\007 \001(\t:\007\212\265\030\0031.0\"{" +
-      "\n\rFrameResponse\022\014\n\004code\030\001 \001(\005\022\017\n\007message" +
-      "\030\002 \001(\t\022!\n\006tm_msg\030\003 \001(\0132\021.TelemetryMessag" +
-      "e\022(\n\rextra_tm_msgs\030\004 \003(\0132\021.TelemetryMess" +
-      "age\"4\n\024SetSatEnabledRequest\022\014\n\004code\030\001 \001(" +
-      "\t\022\016\n\006enable\030\002 \001(\010\"M\n\022UploadTableRequest\022" +
-      "\020\n\010sat_code\030\001 \001(\t\022\022\n\ntable_path\030\002 \001(\t\022\021\n" +
-      "\tfile_name\030\003 \001(\t\"M\n\021UploadJsonRequest\022\020\n" +
-      "\010sat_code\030\001 \001(\t\022\020\n\010sat_name\030\002 \001(\t\022\024\n\014jso" +
-      "n_content\030\003 \001(\t\"3\n\022ManagementResponse\022\014\n" +
-      "\004code\030\001 \001(\005\022\017\n\007message\030\002 \001(\t2k\n\023Telemetr" +
-      "yProcessing\022T\n\rProcessFrames\022\036.tm.proces" +
-      "sing.v1.FrameRequest\032\037.tm.processing.v1." +
-      "FrameResponse(\0010\0012\250\002\n\023SatelliteManagemen" +
-      "t\022Y\n\013UploadTable\022$.tm.processing.v1.Uplo" +
-      "adTableRequest\032$.tm.processing.v1.Manage" +
-      "mentResponse\022W\n\nUploadJson\022#.tm.processi" +
-      "ng.v1.UploadJsonRequest\032$.tm.processing." +
-      "v1.ManagementResponse\022]\n\rSetSatEnabled\022&" +
-      ".tm.processing.v1.SetSatEnabledRequest\032$" +
-      ".tm.processing.v1.ManagementResponseB\024\252\002" +
-      "\021TmProcessing.Grpcb\006proto3"
+      "th\030\006 \001(\005\022\023\n\013data_source\030\007 \001(\t\022\022\n\ndescram" +
+      "ble\030\010 \001(\010:\007\212\265\030\0031.0\"{\n\rFrameResponse\022\014\n\004c" +
+      "ode\030\001 \001(\005\022\017\n\007message\030\002 \001(\t\022!\n\006tm_msg\030\003 \001" +
+      "(\0132\021.TelemetryMessage\022(\n\rextra_tm_msgs\030\004" +
+      " \003(\0132\021.TelemetryMessage\"4\n\024SetSatEnabled" +
+      "Request\022\014\n\004code\030\001 \001(\t\022\016\n\006enable\030\002 \001(\010\"M\n" +
+      "\022UploadTableRequest\022\020\n\010sat_code\030\001 \001(\t\022\022\n" +
+      "\ntable_path\030\002 \001(\t\022\021\n\tfile_name\030\003 \001(\t\"M\n\021" +
+      "UploadJsonRequest\022\020\n\010sat_code\030\001 \001(\t\022\020\n\010s" +
+      "at_name\030\002 \001(\t\022\024\n\014json_content\030\003 \001(\t\"3\n\022M" +
+      "anagementResponse\022\014\n\004code\030\001 \001(\005\022\017\n\007messa" +
+      "ge\030\002 \001(\t2k\n\023TelemetryProcessing\022T\n\rProce" +
+      "ssFrames\022\036.tm.processing.v1.FrameRequest" +
+      "\032\037.tm.processing.v1.FrameResponse(\0010\0012\250\002" +
+      "\n\023SatelliteManagement\022Y\n\013UploadTable\022$.t" +
+      "m.processing.v1.UploadTableRequest\032$.tm." +
+      "processing.v1.ManagementResponse\022W\n\nUplo" +
+      "adJson\022#.tm.processing.v1.UploadJsonRequ" +
+      "est\032$.tm.processing.v1.ManagementRespons" +
+      "e\022]\n\rSetSatEnabled\022&.tm.processing.v1.Se" +
+      "tSatEnabledRequest\032$.tm.processing.v1.Ma" +
+      "nagementResponseB\024\252\002\021TmProcessing.Grpcb\006" +
+      "proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -6401,7 +6493,7 @@ public final class Tm {
     internal_static_tm_processing_v1_FrameRequest_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessageV3.FieldAccessorTable(
         internal_static_tm_processing_v1_FrameRequest_descriptor,
-        new String[] { "SatCode", "Channel", "Data", "SendTime", "Sequence", "Length", "DataSource", });
+        new String[] { "SatCode", "Channel", "Data", "SendTime", "Sequence", "Length", "DataSource", "Descramble", });
     internal_static_tm_processing_v1_FrameResponse_descriptor =
       getDescriptor().getMessageTypes().get(1);
     internal_static_tm_processing_v1_FrameResponse_fieldAccessorTable = new

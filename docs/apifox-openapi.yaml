@@ -19,7 +19,7 @@ info:
     登录预检示例：向 /auth/login 发送 OPTIONS，携带 Origin: http://192.168.112.55:5173、Access-Control-Request-Method: POST 和 Access-Control-Request-Headers: content-type。
     预期返回 HTTP 200，Access-Control-Allow-Origin 回显请求 Origin，Access-Control-Allow-Credentials 为 true；前端来源地址仅为示例，请按实际页面地址替换。
     本地Lua公式：公式类型为已导入脚本编号，不再内置300至303分支。脚本统一接收原始字节、位宽及有序参数，返回结果类型和数值或文本。所有公式按线程复用执行环境，每线程最多缓存32个，按最近使用顺序淘汰；公式更新后替换旧环境，执行异常后清除对应环境，每次调用重新创建输入并重置执行预算。脚本必须只依赖当前输入，不保留跨次计算状态。示例脚本300在原码整数为100、processParam=0.02/1、decimalPlaces=2时输出value=3、valueText=3.00；formulaDesc仅保留描述，不参与计算。
-    PDXP本地处理：rpcEnabled=0时，通过protocolConfigId取得configParams.fields，按tableIndex数字升序和bitWidth连续解码并组装遥测Protobuf消息；alarmFlag为1时命中状态范围写正常类型、stateIndex和stateName，未命中只写报警类型。
+    PDXP本地处理在rpcEnabled为0时，通过protocolConfigId取得configParams.fields，按tableIndex数字升序和bitWidth连续解码并组装遥测Protobuf消息。alarmFlag为1且配置了状态范围时，命中首个区间写正常类型和状态名称，stateIndex按配置顺序从1开始编号。未命中写报警类型和stateIndex为0。
     通过fields中的参数解析配置id关联当前任务下的设备卫星信息，本地处理不填写satCode，设备名称第一个下划线前后分别写入channelName和bussinessId；Proto的frame_raw_data按data-processing.pdxp配置去掉数据域开头自定义数据和末尾遥测帧头，默认5和4字节，配置0表示没有；传输头默认2字节，也可配置为0或其他长度，PDXP标准包头固定32字节，GreptimeDB整帧表raw保留完整采集帧及各类头。字段按低位优先取位并低位对齐，Lua脚本根据公式编号选择整数或浮点等解码方式；先提取同帧全部原码，再按parameterTypes将processParam中的关联遥测代号替换为小端无符号原码整数，未声明位置仍为数值常量；processParam用斜线分隔并按顺序传递，decimalPlaces指定数值四舍五入小数位数，状态范围按计算后的结果判断。
     示例：遥测数据为CD AB，三行配置(tableIndex, telemetryCode, bitWidth)为(1, TM001, 3)、(2, TM002, 9)、(3, TM003, 4)，对应原始值为5、377、10，汇总为一帧TelemetryMessage。
     每项Telemetry的table_index取tableIndex、tm_symbol及字典键取telemetryCode；公式类型为空或编号未找到对应脚本时，统一输出小端无符号原码及精确文本，value_type为RAW，沿用原码状态检查、校准和入库流程，不因缺少脚本产生参数处理失败告警。已找到脚本但参数无效、执行失败或结果不合法时保留raw_data，value_type为BINARY，不生成计算值，并记录参数处理失败告警，其他参数继续。BINARY和TEXT不参与数值校准，数据库数值为NULL；本地数值或文本参数后续正常处理不再自动恢复PROCESS_CONFIG告警，故障记录和人工处理功能保留。
@@ -1109,6 +1109,12 @@ paths:
                           type: string
                           nullable: true
                           description: 手动填写的试验任务评估内容，未评估时为null
+                        testObjects:
+                          type: array
+                          description: 本轮试验的卫星代号列表，代号保留前导零
+                          items:
+                            type: string
+                          example: ["007", "SAT-B"]
                         taskPriority:
                           type: integer
                           description: 任务优先级
@@ -1156,6 +1162,7 @@ paths:
                   requirementId: REQ-20260908-001
                   taskName: 遥测试验任务
                   taskEvaluation: 试验数据完整，任务执行符合预期。
+                  testObjects: ["007", "SAT-B"]
                   taskPriority: 5
                   planId: b38cb6f7-7cb6-4fae-bbb5-d5b55c808143
                   planCode: PLAN-001
@@ -1830,7 +1837,8 @@ paths:
           type: string
         example: 遥测
       - name: interfaceType
-        description: 采集接口类型。枚举：1 外部接口，2 内部接口
+        description: 兼容旧客户端的接口类型筛选。采集数据类型筛选使用rpcEnabled
+        deprecated: true
         in: query
         schema:
           type: integer
@@ -1844,6 +1852,19 @@ paths:
           - value: 2
             name: 内部接口
             description: 2 表示内部接口
+      - name: rpcEnabled
+        description: 采集数据类型，省略时查询全部
+        in: query
+        schema:
+          type: integer
+          enum: [0, 1, 2]
+          x-apifox-enum:
+          - value: 0
+            name: 设备
+          - value: 1
+            name: 卫星
+          - value: 2
+            name: 指令响应
       - name: transferType
         description: 数据传输方式。枚举：1 UDP，2 TCP，3 HTTP
         in: query
@@ -2225,7 +2246,7 @@ paths:
       - 数据采集
       summary: 修改采集接口
       description: |-
-        已启用的采集接口禁止修改，请先通过启用状态接口禁用；修改请求同时传enabled=0也不能绕过。taskId必须与采集接口原所属试验任务编号一致，修改任务编号返回参数错误；累计采集量不会因编辑接口而清零。HTTP（transferType=3）固定JSON（transferProtocol=1），必选全局配置中已启用的JSON类型协议配置，receivePath必填；允许共用host、port，路径在所有未删除HTTP配置中唯一，禁用记录也保留路径。HTTP固定rpcEnabled=0、multicastIp=null。FEP（transferProtocol=3）省略rpcEnabled和protocolConfigId，固定保存0和null。设备类型选PDXP配置，卫星类型选RPC配置；指令响应类型rpcEnabled=2必须使用UDP和PDXP，无需协议配置，保存protocolConfigId=null。其他传输方式保存时清空receivePath。启用时跨任务校验监听冲突：UDP单播同端口且地址相同或任意一方为0.0.0.0时冲突，不同端口不冲突；TCP和组播沿用原有规则。HTTP统一接收入口按路径为已启用且未删除的采集接口累计合法JSON请求次数。
+        编辑已启用的采集接口时，显式传enabled=0可一次保存禁用状态和其他配置。传enabled=1或省略该字段会被拒绝，提示：采集接口已启用，请选择不启用后再保存。taskId必须与采集接口原所属试验任务编号一致，修改任务编号返回参数错误；累计采集量不会因编辑接口而清零。HTTP（transferType=3）固定JSON（transferProtocol=1），必选全局配置中已启用的JSON类型协议配置，receivePath必填；允许共用host、port，路径在所有未删除HTTP配置中唯一，禁用记录也保留路径。HTTP固定rpcEnabled=0、multicastIp=null。FEP（transferProtocol=3）省略rpcEnabled和protocolConfigId，固定保存0和null。设备类型选PDXP配置，卫星类型选RPC配置；指令响应类型rpcEnabled=2必须使用UDP和PDXP，无需协议配置，保存protocolConfigId=null。其他传输方式保存时清空receivePath。启用时跨任务校验监听冲突：UDP单播同端口且地址相同或任意一方为0.0.0.0时冲突，不同端口不冲突；TCP和组播沿用原有规则。HTTP统一接收入口按路径为已启用且未删除的采集接口累计合法JSON请求次数。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       requestBody:
         required: true
@@ -2561,6 +2582,33 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/Success026'
+  /collection/interfaces/descramble:
+    post:
+      tags:
+      - 数据采集
+      summary: 切换卫星采集接口解扰状态
+      description: 更新接口关联RPC协议中的解扰字段，旧配置缺少该项时追加。允许采集中操作，共用该配置的接口一起生效。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, descramble]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                  description: 卫星采集接口主键
+                descramble:
+                  type: boolean
+                  description: 是否解扰
+            example:
+              id: 21
+              descramble: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success027'
   /collection/interfaces/enabled:
     post:
       tags:
@@ -3014,7 +3062,7 @@ paths:
                           description: 保留字段
                     fields:
                       type: array
-                      description: RPC固定三项sat_code、channel、data_source，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
+                      description: RPC固定四项sat_code、channel、data_source、descramble，解扰使用布尔值且默认false，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
                       items:
                         $ref: '#/components/schemas/RpcProtocolField'
                 parserClass:
@@ -3071,6 +3119,9 @@ paths:
                     - field: data_source
                       fieldName: 数据源
                       value: telemetry
+                    - field: descramble
+                      fieldName: 是否解扰
+                      value: false
                     - field: station_code
                       fieldName: 站点代号
                       value: ST-01
@@ -3177,7 +3228,7 @@ paths:
                           description: 保留字段
                     fields:
                       type: array
-                      description: RPC固定三项sat_code、channel、data_source，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
+                      description: RPC固定四项sat_code、channel、data_source、descramble，解扰使用布尔值且默认false，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
                       items:
                         $ref: '#/components/schemas/RpcProtocolField'
                 parserClass:
@@ -3236,6 +3287,9 @@ paths:
                     - field: data_source
                       fieldName: 数据源
                       value: telemetry
+                    - field: descramble
+                      fieldName: 是否解扰
+                      value: false
                     - field: station_code
                       fieldName: 站点代号
                       value: ST-01
@@ -4000,7 +4054,7 @@ paths:
                             telemetryCode: {type: string, description: 遥测代号}
                             telemetryName: {type: string, description: 遥测名称}
                             telemetryStatus: {type: string, description: 遥测状态名称}
-                            stateIndex: {type: integer, description: 遥测状态索引，缺失为 -1}
+                            stateIndex: {type: integer, description: 遥测消息中的状态索引。本地解析命中的区间按配置顺序从1开始编号，未命中为0。原始记录缺失时统计返回-1。}
                             statDate: {type: string, format: date, description: 统计日期}
                             maxValue: {type: number, format: double, nullable: true, description: 最大值}
                             minValue: {type: number, format: double, nullable: true, description: 最小值}
@@ -6631,9 +6685,11 @@ components:
           example: 3.82 MB/s
     PdxpCommandResponseData:
       type: object
-      description: 指令响应业务由采集接口rpcEnabled=2确定。按固定32字节PDXP包头及L字段拆包，只检查读取长度边界，包头全部字段按原值读取，VER、SID、DID、BID、FLAG、预留字段、DATE和TIME均不作取值校验。MID转十进制字符串写入sat_code，DATE和TIME按原有北京时间换算规则计算sending_time。数据域依次为ID长度2字节、ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
-        整数均为小端；字符串按UTF-8字节长度读取，ID与指令代号分别使用各自的长度字段。 通过采集接口配置UDP监听地址和端口，rpcEnabled=2且transferProtocol=2，无需协议配置；主题及传输头长度由data-processing.command-response配置。 接收后将单条CommandExecResultMsg封装到TcCommunicateResultMessage并发送到指令响应主题，复用采集接口限速、速率、帧级采集量和处理量。
+      description: 指令响应业务由采集接口rpcEnabled=2确定。按固定32字节PDXP包头及L字段拆包，只检查读取长度边界，包头全部字段按原值读取，VER、SID、DID、BID、FLAG、预留字段、DATE和TIME均不作取值校验。MID转十进制字符串写入sat_code，DATE和TIME按原有北京时间换算规则计算sending_time。数据域依次为任务ID长度2字节、任务ID变长字节、Command_ID长度2字节、Command_ID变长字节、指令号4字节、指令代号长度2字节、指令代号变长字节、指令结果1字节。
+        整数均为小端；字符串按UTF-8字节长度读取，任务ID、Command_ID与指令代号分别使用各自的长度字段。 通过采集接口配置UDP监听地址和端口，rpcEnabled=2且transferProtocol=2，无需协议配置；主题及传输头长度由data-processing.command-response配置。 接收后将单条CommandExecResultMsg封装到TcCommunicateResultMessage并发送到指令响应主题，复用采集接口限速、速率、帧级采集量和处理量。
       required:
+      - task_id_length
+      - task_id
       - command_id_length
       - command_id
       - command_number
@@ -6641,6 +6697,14 @@ components:
       - cm_symbol
       - result_code
       properties:
+        task_id_length:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: 2字节无符号任务ID长度，单位为字节。
+        task_id:
+          type: string
+          description: 按声明长度解码的任务ID，写入消息头的head_info.task_id。
         command_id_length:
           type: integer
           minimum: 1
@@ -6671,6 +6735,8 @@ components:
           - '2'
           description: 1字节结果先转字符串；0成功、1失败、2超时，再映射到Proto枚举。
       example:
+        task_id_length: 6
+        task_id: "728101"
         command_id_length: 36
         command_id: a94bea26-82ff-4c96-9c7a-0313f8234489
         command_number: 2
@@ -6686,7 +6752,7 @@ components:
           properties:
             task_id:
               type: string
-              description: 接收报文时最新运行中的试验任务编号，无运行中任务时为空。
+              description: 指令响应报文数据域中的任务ID。
         command_result_msgs:
           type: array
           description: 每条外层消息包含一条指令执行结果。
@@ -6852,12 +6918,12 @@ components:
       properties:
         field:
           type: string
-          description: 字段标识；固定项为sat_code、channel、data_source，自定义项不能重名
+          description: 字段标识；固定项为sat_code、channel、data_source、descramble，自定义项不能重名
         fieldName:
           type: string
-          description: 字段中文名称；固定项为卫星代号、通道代号、数据源
+          description: 字段中文名称；固定项为卫星代号、通道代号、数据源、是否解扰
         value:
-          description: 配置值；前端统一提交字符串，兼容历史数字和布尔值
+          description: 配置值；descramble使用布尔值，默认false，其他字段可使用字符串
           oneOf:
           - type: string
           - type: number
@@ -9714,6 +9780,10 @@ components:
                         rpcEnabledName:
                           type: string
                           description: 采集数据类型中文名称：设备、卫星、指令响应
+                        descramble:
+                          type: boolean
+                          nullable: true
+                          description: 卫星接口返回关联RPC协议的解扰状态，缺省为false。其他接口返回空值。
                         dataPacketCount:
                           type: integer
                           format: int64
@@ -9751,6 +9821,7 @@ components:
                 telemetryHeaderPosition: 1
                 telemetryHeaderPositionName: 帧头在前
                 rpcEnabledName: 卫星
+                descramble: false
                 dataPacketCount: 25600
                 interfaceRateKbps: 128.5 KB/s
                 remark: 主链路
@@ -10174,7 +10245,7 @@ components:
                                   description: 保留字段
                             fields:
                               type: array
-                              description: RPC固定三项sat_code、channel、data_source，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
+                              description: RPC固定四项sat_code、channel、data_source、descramble，解扰使用布尔值且默认false，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
                               items:
                                 $ref: '#/components/schemas/RpcProtocolField'
                         parserClass:
@@ -10235,6 +10306,9 @@ components:
                   - field: data_source
                     fieldName: 数据源
                     value: telemetry
+                  - field: descramble
+                    fieldName: 是否解扰
+                    value: false
                   - field: station_code
                     fieldName: 站点代号
                     value: ST-01
@@ -10342,7 +10416,7 @@ components:
                             description: 保留字段
                       fields:
                         type: array
-                        description: RPC固定三项sat_code、channel、data_source，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
+                        description: RPC固定四项sat_code、channel、data_source、descramble，解扰使用布尔值且默认false，支持追加自定义字段；每项仅包含field、fieldName、value；自定义项仅保存和回显，不发送远程RPC；PDXP不提交fields
                         items:
                           $ref: '#/components/schemas/RpcProtocolField'
                   parserClass:
@@ -10381,6 +10455,9 @@ components:
                 - field: data_source
                   fieldName: 数据源
                   value: telemetry
+                - field: descramble
+                  fieldName: 是否解扰
+                  value: false
                 - field: station_code
                   fieldName: 站点代号
                   value: ST-01

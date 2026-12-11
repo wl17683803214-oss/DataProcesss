@@ -104,6 +104,10 @@ public class RpcDataProcessor implements DataProcessor {
                 case "data_source":
                     requestBuilder.setDataSource(fieldValue);
                     break;
+                case "descramble":
+                    // 解扰来自关联协议的布尔配置，历史缺省使用Proto默认值。
+                    requestBuilder.setDescramble(Boolean.TRUE.equals(protocolField.getValue()));
+                    break;
                 default:
                     // 与FrameRequest无关的协议字段暂不处理。
                     break;
