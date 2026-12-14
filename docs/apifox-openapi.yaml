@@ -6755,6 +6755,10 @@ components:
             task_id:
               type: string
               description: 指令响应报文数据域中的任务ID。
+        sat_code:
+          type: string
+          description: 与内层指令结果的卫星代号一致，为不带前缀且不补前导零的大写十六进制字符串。
+          example: "75"
         command_result_msgs:
           type: array
           description: 每条外层消息包含一条指令执行结果。

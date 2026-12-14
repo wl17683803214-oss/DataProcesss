@@ -72,6 +72,8 @@ public final class CommandResponseParser {
         // 第八步：将报文中的任务编号写入消息头，并封装单条指令结果。
         return TcCommunicateResultMessage.newBuilder()
                 .setHeadInfo(ProtoHeadInfo.newBuilder().setTaskId(taskId))
+                // 外层卫星代号沿用单条指令结果的十六进制值。
+                .setSatCode(resultMessage.getSatCode())
                 .addCommandResultMsgs(resultMessage)
                 .build();
     }
