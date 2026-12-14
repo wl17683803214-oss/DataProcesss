@@ -2,7 +2,6 @@ package com.example.dataprocess.service.impl;
 
 import SatDataCenter.DataExchange.TmTc.TelemetryMessages.TelemetryMessage;
 import com.example.common.telemetry.TelemetryRealtimeEvent;
-import com.example.dataprocess.config.PdxpFramingProperties;
 import com.example.dataprocess.entity.CollectInterfaceRuntimeConfig;
 import com.example.dataprocess.service.IoTDBTelemetryStorageService;
 import com.example.dataprocess.service.TelemetryRecordFactory;
@@ -17,11 +16,8 @@ import org.springframework.stereotype.Service;
 @ConditionalOnProperty(prefix = "greptime", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class GreptimeTelemetryStorageServiceImpl implements IoTDBTelemetryStorageService {
     private final GreptimeWriteBuffer buffer;
-    private final PdxpFramingProperties framingProperties;
-
-    public GreptimeTelemetryStorageServiceImpl(GreptimeWriteBuffer buffer, PdxpFramingProperties framingProperties) {
+    public GreptimeTelemetryStorageServiceImpl(GreptimeWriteBuffer buffer) {
         this.buffer = buffer;
-        this.framingProperties = framingProperties;
     }
 
     @Override
@@ -37,7 +33,7 @@ public class GreptimeTelemetryStorageServiceImpl implements IoTDBTelemetryStorag
     @Override
     public void markPdxpRawFrameAbnormal(CollectInterfaceRuntimeConfig config, PdxpParser.PdxpPacket packet) {
         // 统一校验本地回退帧，和同一对象的正常帧一起进入有界合并缓冲。
-        TelemetryRealtimeEvent event = TelemetryRecordFactory.abnormal(config, packet, framingProperties,
+        TelemetryRealtimeEvent event = TelemetryRecordFactory.abnormal(config, packet,
                 new Timestamp(System.currentTimeMillis()));
         buffer.offer(config, event);
     }

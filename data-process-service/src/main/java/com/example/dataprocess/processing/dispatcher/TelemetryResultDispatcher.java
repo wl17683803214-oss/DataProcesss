@@ -6,13 +6,14 @@ import SatDataCenter.DataExchange.TmTc.TelecommandMessages.TcCommunicateResultMe
 import com.example.common.enums.CollectionDataType;
 import com.example.common.enums.DataAlarmType;
 import com.example.common.greptime.GreptimeProperties;
+import com.example.common.telemetry.TelemetryRealtimeEvent;
 import com.example.dataprocess.alarm.DataAlarmRecorder;
 import com.example.dataprocess.config.DataProcessingThreadPoolConfig;
-import com.example.dataprocess.config.PdxpFramingProperties;
 import com.example.dataprocess.config.ResultDispatchProperties;
 import com.example.dataprocess.config.TimingLogProperties;
 import com.example.dataprocess.entity.CollectInterfaceRuntimeConfig;
 import com.example.dataprocess.logging.PdxpFrameLogContext;
+import com.example.dataprocess.protocol.rpc.PdxpDeviceRoutes;
 import com.example.dataprocess.service.IoTDBTelemetryStorageService;
 import com.example.dataprocess.service.TelemetryMessageService;
 import com.example.dataprocess.service.CommandResponseMessageService;
@@ -51,7 +52,6 @@ public class TelemetryResultDispatcher {
     private CommandResponseMessageService commandResponseMessageService;
     /** 实时分发与入库、消息发送分别排队，离线入口保留原有构造方式。 */
     private TelemetryRealtimeCacheWriter realtimeWriter;
-    private PdxpFramingProperties framingProperties;
     /** 运行时共用日志配置，离线构造保留默认采样规则。 */
     @Autowired
     private TimingLogProperties timingLog = new TimingLogProperties();
@@ -60,9 +60,8 @@ public class TelemetryResultDispatcher {
     private TelemetrySelectionCache selectionCache;
 
     @Autowired
-    public void setRealtimeWriter(TelemetryRealtimeCacheWriter writer, PdxpFramingProperties framing) {
+    public void setRealtimeWriter(TelemetryRealtimeCacheWriter writer) {
         this.realtimeWriter = writer;
-        this.framingProperties = framing;
     }
 
     /** 注入指令响应发送服务，避免旧调用方增加无关构造参数。 */
@@ -118,14 +117,11 @@ public class TelemetryResultDispatcher {
     /** 所需入库任务和消息重排任务均被接受后返回成功，不等待后台完成。 */
     public boolean submit(CollectInterfaceRuntimeConfig config,
             TelemetryMessage message, PdxpParser.PdxpPacket packet) {
-        // 无任务归属时仅卫星遥测继续发送，设备遥测沿用原处理规则。
+        // 设备按设备主键保存，卫星仍按匹配到的试验任务保存。
+        boolean device = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.DEVICE;
         boolean hasTask = config.getTaskId() != null && !config.getTaskId().trim().isEmpty();
-        if (!hasTask && CollectionDataType.require(config.getRpcEnabled()) != CollectionDataType.SATELLITE) {
-            return true;
-        }
-        // 只有匹配到任务的遥测才提交实时缓存和历史入库，发送继续复用有序队列。
         CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        boolean storageAccepted = !hasTask || submitDeviceStorage(snapshot, message, packet);
+        boolean storageAccepted = !(device || hasTask) || submitDeviceStorage(snapshot, message, packet);
         long sequenceNumber = packet.getSequenceNumber();
         Runnable sendAction = () -> PdxpFrameLogContext.runWithInterface(config,
                 () -> messageService.send(message.toByteArray()));
@@ -138,9 +134,6 @@ public class TelemetryResultDispatcher {
     /** 将同一JSON报文组出的多个设备消息按一个包序号入队。 */
     public boolean submitDeviceMessages(CollectInterfaceRuntimeConfig config,
             java.util.Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages, PdxpParser.PdxpPacket packet) {
-        if (config.getTaskId() == null || config.getTaskId().trim().isEmpty()) {
-            return true;
-        }
         // 单设备帧复用既有批发路径，多设备帧共享包序号避免被判重复。
         if (messages.size() == 1) {
             java.util.Map.Entry<CollectInterfaceRuntimeConfig, TelemetryMessage> entry =
@@ -278,29 +271,49 @@ public class TelemetryResultDispatcher {
         }
     }
 
-    /** 本地解析失败时分别提交异常帧的实时展示与入库任务。 */
-    public boolean submitAbnormalLocalFrame(CollectInterfaceRuntimeConfig config,
-            PdxpParser.PdxpPacket packet) {
-        // 无运行中任务不保存异常遥测帧，告警仍由独立链路记录。
-        if (config.getTaskId() == null || config.getTaskId().trim().isEmpty()) {
-            return false;
+    /** 设备报文解包失败时按接口推送异常帧，已识别设备的完整报文同时入库。 */
+    public void submitDeviceFailureFrame(CollectInterfaceRuntimeConfig config,
+            PdxpParser.PdxpPacket packet, long receivedAtMillis, String reason) {
+        // 通过包头 BID 恢复失败分支未能绑定的设备身份。
+        PdxpDeviceRoutes routes = config.getPdxpDeviceRoutes();
+        if (routes == null) {
+            submitParseFailureFrame(config.getInterfaceId(), packet.getRawPacket(), receivedAtMillis,
+                    "采集接口缺少设备BID路由；" + reason);
+            return;
         }
-        // 第一步：固定本帧任务和设备身份，避免接口配置在排队期间变化。
-        CollectInterfaceRuntimeConfig snapshot = snapshot(config);
-        // 本地异常回退复用入库校验，组装失败时只影响对应实时记录。
+        CollectInterfaceRuntimeConfig bound;
+        try {
+            bound = routes.byBid(packet.getBid()).bind(config);
+        } catch (IllegalArgumentException exception) {
+            submitParseFailureFrame(config.getInterfaceId(), packet.getRawPacket(), receivedAtMillis,
+                    reason.contains(exception.getMessage()) ? reason : exception.getMessage() + "；" + reason);
+            return;
+        }
+        // 主键无效时按采集接口推送，避免提交无法归属的历史记录。
+        if (bound.getDeviceSatelliteId() == null || bound.getDeviceSatelliteId() <= 0) {
+            submitParseFailureFrame(bound.getInterfaceId(), packet.getRawPacket(), receivedAtMillis,
+                    "本地遥测缺少有效设备卫星主键；" + reason);
+            return;
+        }
+        // 有效接口下的设备异常帧以同一份身份分别提交推送和历史入库。
+        if (bound.getInterfaceId() == null || bound.getInterfaceId() <= 0) {
+            return;
+        }
         if (realtimeWriter != null) {
-            Timestamp processTime = new Timestamp(System.currentTimeMillis());
-            realtimeWriter.offer(0, packet.getRawPacketLength(),
-                    () -> TelemetryRecordFactory.abnormal(snapshot, packet, framingProperties, processTime));
+            realtimeWriter.offer(0, packet.getRawPacketLength(), () -> {
+                // 保留原报文接收时间与解析失败原因。
+                TelemetryRealtimeEvent event = TelemetryRecordFactory.abnormal(
+                        bound, packet, new Timestamp(receivedAtMillis));
+                event.getFrame().setParseFailureReason(reason);
+                return event;
+            });
         }
-        // 第二步：关闭入库时只保留实时展示，返回未提交以免记录已入库排队的日志。
-        if (storageExecutor == null) {
-            return false;
+        // 复用队列拒绝、存储异常和告警处理。
+        if (storageExecutor != null) {
+            execute(storageExecutor, bound, packet.getSequenceNumber(),
+                    DataAlarmType.STORAGE_FAILURE, "本地异常整帧入库", () ->
+                            storageService.markPdxpRawFrameAbnormal(bound, packet));
         }
-        // 第三步：复用队列拒绝、存储异常和告警处理，不阻塞参数解析线程。
-        return execute(storageExecutor, snapshot, packet.getSequenceNumber(),
-                DataAlarmType.STORAGE_FAILURE, "本地异常整帧入库", () ->
-                        storageService.markPdxpRawFrameAbnormal(snapshot, packet));
     }
 
     /** 复制接口上下文时共享准备好的解码快照，跳过会重新构建它的兼容入口。 */

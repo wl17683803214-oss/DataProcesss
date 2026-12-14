@@ -218,7 +218,7 @@ public class CollectInterfaceManager implements DisposableBean {
                 config.setPdxpDecodePlan(PdxpDecodePlan.EMPTY);
                 continue;
             }
-            // 单选旧协议沿用原路由，多选协议按报文定位设备。
+            // 存量单选协议和多选协议统一建立包头BID路由。
             JsonNode protocol = readPdxpProtocol(config.getProtocolConfigParams());
             JsonNode selected = protocol.get("deviceSatelliteIds");
             boolean json = DevicePayloadFormat.require(config.getDevicePayloadFormat()) == DevicePayloadFormat.JSON;
@@ -226,50 +226,30 @@ public class CollectInterfaceManager implements DisposableBean {
                 formulas = formulaRuntimeLoader == null ? java.util.Collections.emptyMap()
                         : formulaRuntimeLoader.load();
             }
-            if (selected != null || json) {
-                // 存量和直接维护的协议配置也在启动时校验结构。
-                if (selected != null && !selected.isArray()) {
-                    throw new IllegalArgumentException("PDXP协议的设备主键列表必须为数组");
+            // 启动时校验协议结构，兼容仍使用单设备字段的配置。
+            if (selected != null && !selected.isArray()) {
+                throw new IllegalArgumentException("PDXP协议的设备主键列表必须为数组");
+            }
+            List<PdxpDeviceRoutes.Sheet> sheets = new ArrayList<>();
+            Iterable<JsonNode> ids = selected == null
+                    ? java.util.Collections.singletonList(protocol.path("deviceSatelliteId")) : selected;
+            // 以主键复用本批设备配置和参数，处理线程只读已准备好的路由。
+            for (JsonNode id : ids) {
+                long deviceId = id.asLong();
+                if (deviceId <= 0) {
+                    throw new IllegalArgumentException("PDXP协议配置缺少设备卫星主键");
                 }
-                List<PdxpDeviceRoutes.Sheet> sheets = new ArrayList<>();
-                Iterable<JsonNode> ids = selected == null
-                        ? java.util.Collections.singletonList(protocol.path("deviceSatelliteId")) : selected;
-                // 复用本批已查询的设备与参数配置，启动后每帧只读内存。
-                for (JsonNode id : ids) {
-                    long deviceId = id.asLong();
-                    PdxpFrameSource source = sourceByDevice.computeIfAbsent(deviceId,
-                            key -> telemetryMappingMapper.findFrameSourceByDeviceId(config.getTaskId(), key));
-                    List<PdxpProtocolField> fields = fieldsByDevice.computeIfAbsent(deviceId,
-                            key -> telemetryMappingMapper.findPdxpFieldsByDeviceId(config.getTaskId(), key));
-                    if (source == null || fields == null || fields.isEmpty()) {
-                        throw new IllegalArgumentException("PDXP协议关联的设备不存在或没有有效参数：" + deviceId);
-                    }
-                    sheets.add(new PdxpDeviceRoutes.Sheet(deviceId, source.getName(), source.getCode(),
-                            fields, json ? PdxpDecodePlan.EMPTY : PdxpDecodePlan.prepare(fields, formulas)));
+                PdxpFrameSource source = sourceByDevice.computeIfAbsent(deviceId,
+                        telemetryMappingMapper::findFrameSourceByDeviceId);
+                List<PdxpProtocolField> fields = fieldsByDevice.computeIfAbsent(deviceId,
+                        telemetryMappingMapper::findPdxpFieldsByDeviceId);
+                if (source == null || fields == null || fields.isEmpty()) {
+                    throw new IllegalArgumentException("PDXP协议关联的设备不存在或没有有效参数：" + deviceId);
                 }
-                config.setPdxpDeviceRoutes(new PdxpDeviceRoutes(sheets, json, protocol.get("jsonTimeFormats")));
-                continue;
+                sheets.add(new PdxpDeviceRoutes.Sheet(deviceId, source.getName(), source.getCode(),
+                        fields, json ? PdxpDecodePlan.EMPTY : PdxpDecodePlan.prepare(fields, formulas)));
             }
-            Long deviceId = protocol.path("deviceSatelliteId").asLong();
-            if (deviceId == null || deviceId <= 0) {
-                throw new IllegalArgumentException("PDXP协议配置缺少设备卫星主键");
-            }
-            PdxpFrameSource source = sourceByDevice.computeIfAbsent(deviceId,
-                    id -> telemetryMappingMapper.findFrameSourceByDeviceId(config.getTaskId(), id));
-            if (source == null) {
-                throw new IllegalArgumentException("PDXP协议关联的设备卫星不存在：" + deviceId);
-            }
-            config.setDeviceSatelliteId(deviceId);
-            // 迁移后的设备名称和BID分开保存，旧运行链路继续使用完整身份。
-            config.setDeviceSatelliteName(PdxpDeviceRoutes.fullName(source.getName(), source.getCode()));
-            // 本地处理加载按位宽解析的参数快照，处理线程不再查询参数表。
-            List<PdxpProtocolField> fields = fieldsByDevice.computeIfAbsent(deviceId,
-                    id -> telemetryMappingMapper.findPdxpFieldsByDeviceId(config.getTaskId(), id));
-            if (fields.isEmpty()) {
-                throw new IllegalArgumentException("PDXP协议关联的设备没有有效参数：" + deviceId);
-            }
-            // 字段排序、位偏移及公式参数随同一次接口加载准备完成。
-            config.setPdxpDecodePlan(PdxpDecodePlan.prepare(fields, formulas));
+            config.setPdxpDeviceRoutes(new PdxpDeviceRoutes(sheets, json, protocol.get("jsonTimeFormats")));
         }
     }
 

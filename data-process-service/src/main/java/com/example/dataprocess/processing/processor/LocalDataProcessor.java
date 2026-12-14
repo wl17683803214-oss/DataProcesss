@@ -96,8 +96,7 @@ public class LocalDataProcessor implements DataProcessor {
     }
 
     /** 复用设备遥测的公共消息头、采集时间和设备身份。 */
-    private TelemetryMessage.Builder messageBuilder(CollectInterfaceRuntimeConfig config,
-            byte[] data, Instant time, FrameIdentity identity) {
+    private TelemetryMessage.Builder messageBuilder(byte[] data, Instant time, FrameIdentity identity) {
         // 当前处理时间用于标识消息实际完成组装的时间点。
         Instant messageTime = Instant.now();
         ProtoHeadInfo protoHead = ProtoHeadInfo.newBuilder()
@@ -106,10 +105,9 @@ public class LocalDataProcessor implements DataProcessor {
                 .setMsgTime(Timestamp.newBuilder()
                         .setSeconds(messageTime.getEpochSecond())
                         .setNanos(messageTime.getNano()))
-                .setTaskId(config.getTaskId() == null ? "" : config.getTaskId())
                 .setMsgSource("数据处理")
                 .build();
-        // 本地处理不填写卫星编码，帧标识只保留通道名称和业务标识。
+        // 设备消息以通道和业务标识归属，消息头不填写任务编号。
         return TelemetryMessage.newBuilder()
                 .setProtoHead(protoHead)
                 .setTime(Timestamp.newBuilder().setSeconds(time.getEpochSecond()).setNanos(time.getNano()))
@@ -161,7 +159,7 @@ public class LocalDataProcessor implements DataProcessor {
         FrameIdentity identity = frameIdentity(bound);
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
-        TelemetryMessage.Builder message = messageBuilder(bound, data, time, identity)
+        TelemetryMessage.Builder message = messageBuilder(data, time, identity)
                 .setBussinessId(packet.getBid());
         // 按所选页签的定义填充参数信息并解析参数值。
         for (Map.Entry<String, JsonNode> entry : values.entrySet()) {
@@ -251,7 +249,7 @@ public class LocalDataProcessor implements DataProcessor {
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
         FrameIdentity identity = frameIdentity(config);
-        TelemetryMessage.Builder message = messageBuilder(config, data, time, identity);
+        TelemetryMessage.Builder message = messageBuilder(data, time, identity);
         // 第二步：先提取本帧全部字段原码，后面的遥测也能作为当前公式的参数。
         long rawStart = timed ? System.nanoTime() : 0L;
         List<byte[]> rawFields = new ArrayList<>(fields.size());

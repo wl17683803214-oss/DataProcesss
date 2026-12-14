@@ -1137,9 +1137,9 @@ public final class PdxpParser {
             return destinationId;
         }
 
-        /** 数据标志按小端存储，BID按线路字节顺序展示并保留前导零。 */
+        /** 将小端解出的无符号BID格式化为八位十六进制字符串，保留前导零。 */
         public String getBid() {
-            return String.format(java.util.Locale.ROOT, "%08X", Integer.reverseBytes((int) dataId));
+            return String.format(java.util.Locale.ROOT, "%08X", dataId & 0xFFFFFFFFL);
         }
 
         /** @return 数据标志 */

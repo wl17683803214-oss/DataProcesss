@@ -10,9 +10,7 @@ import com.example.common.greptime.TelemetryFrameRecord;
 import com.example.common.greptime.TelemetryIdentity;
 import com.example.common.greptime.TelemetryParameterRecord;
 import com.example.common.greptime.TelemetrySourceType;
-import com.example.dataprocess.config.PdxpFramingProperties;
 import com.example.dataprocess.entity.CollectInterfaceRuntimeConfig;
-import com.example.dataprocess.protocol.rpc.PdxpDataPayloadParser;
 import com.example.dataprocess.tool.PdxpParser;
 import java.sql.Timestamp;
 import java.util.ArrayList;
@@ -31,8 +29,8 @@ public final class TelemetryRecordFactory {
 
     /** 复用本地异常帧的校验，仅组装完整帧。 */
     public static TelemetryRealtimeEvent abnormal(CollectInterfaceRuntimeConfig config,
-            PdxpParser.PdxpPacket packet, PdxpFramingProperties framingProperties, Timestamp writeTime) {
-        // 第一步：保留本地异常回退的身份和报文校验，不将远程失败改写成本地帧。
+            PdxpParser.PdxpPacket packet, Timestamp writeTime) {
+        // 第一步：校验设备身份和完整外层报文，数据域本身允许解析失败。
         requireConfig(config);
         if (packet == null || CollectionDataType.require(config.getRpcEnabled()) != CollectionDataType.DEVICE) {
             throw new IllegalArgumentException("异常整帧回退需要有效的本地处理报文");
@@ -40,17 +38,10 @@ public final class TelemetryRecordFactory {
         String identity = TelemetryIdentity.local(config.getDeviceSatelliteId());
         String deviceName = text(config.getDeviceSatelliteName());
         int separator = deviceName.indexOf('_');
-        if (separator <= 0 || separator == deviceName.length() - 1
-                || deviceName.substring(0, separator).trim().isEmpty()
-                || deviceName.substring(separator + 1).trim().isEmpty()) {
-            throw new IllegalArgumentException("异常整帧缺少有效的设备名称和通道名称：" + deviceName);
-        }
-        // 第二步：复用当前按本地和远程分别配置的附加头长度。
-        PdxpFramingProperties.Framing framing = framingProperties.select(config.getRpcEnabled());
-        PdxpDataPayloadParser.parse(packet.getData(), framing.getCustomDataLength(), framing.getTelemetryHeaderLength());
-        // 第三步：异常帧仅写整帧表，不产生参数或消息。
+        // 第二步：从设备名称提取可展示的通道，历史归属使用已校验的设备主键。
+        String channelName = separator > 0 ? deviceName.substring(0, separator).trim() : "";
         TelemetryFrameRecord frame = frame(config, writeTime, TelemetrySourceType.LOCAL, identity,
-                TelemetryType.TM_TYPE_DEVICE_TM, deviceName, deviceName.substring(0, separator).trim(),
+                TelemetryType.TM_TYPE_DEVICE_TM, deviceName, channelName,
                 packet.getRawPacket(), TelemetryFrameStatus.ABNORMAL);
         return new TelemetryRealtimeEvent(frame, Collections.emptyList());
     }
@@ -88,15 +79,16 @@ public final class TelemetryRecordFactory {
     public static TelemetryRealtimeEvent processed(CollectInterfaceRuntimeConfig config,
             TelemetryMessage message, byte[] rawFrame, Timestamp writeTime, boolean includeParameterRaw,
             Set<String> selectedCodes) {
-        // 第一步：写入必须有真实任务、接口和完整采集报文。
+        // 第一步：校验接口与完整采集报文，卫星消息还需匹配试验任务。
         requireConfig(config);
-        if (message == null || !message.hasProtoHead() || !config.getTaskId().equals(message.getProtoHead().getTaskId())) {
+        boolean remote = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE;
+        if (message == null || !message.hasProtoHead()
+                || (remote && !config.getTaskId().equals(message.getProtoHead().getTaskId()))) {
             throw new IllegalArgumentException("遥测消息缺少任务或与采集接口任务不一致");
         }
         if (rawFrame == null || rawFrame.length == 0) {
             throw new IllegalArgumentException("遥测整帧写入缺少完整采集原码");
         }
-        boolean remote = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE;
         TelemetrySourceType source = remote ? TelemetrySourceType.RPC : TelemetrySourceType.LOCAL;
         // 远程身份只使用返回消息的卫星代号，本地继续使用设备卫星主键。
         String identity = remote ? TelemetryIdentity.rpc(message.getSatCode())
@@ -126,7 +118,7 @@ public final class TelemetryRecordFactory {
             Telemetry telemetry = entry.getValue();
             TelemetryParameterRecord row = new TelemetryParameterRecord();
             row.setSourceTime(writeTime);
-            row.setTaskId(config.getTaskId());
+            row.setTaskId(frame.getTaskId());
             row.setSourceType(source.getValue());
             row.setSourceIdentity(identity);
             row.setTelemetryType(message.getTmType().name());
@@ -159,7 +151,8 @@ public final class TelemetryRecordFactory {
             String deviceName, String channelName, byte[] raw, TelemetryFrameStatus status) {
         TelemetryFrameRecord frame = new TelemetryFrameRecord();
         frame.setSourceTime(writeTime);
-        frame.setTaskId(config.getTaskId());
+        // 设备在现有非空主键列写入空字符串，兼容存量分表和历史记录。
+        frame.setTaskId(source == TelemetrySourceType.LOCAL ? "" : config.getTaskId());
         frame.setInterfaceId(config.getInterfaceId());
         frame.setSourceType(source.getValue());
         frame.setSourceIdentity(identity);
@@ -171,10 +164,13 @@ public final class TelemetryRecordFactory {
         return frame;
     }
 
-    /** 不使用占位任务或接口写入，避免不同数据源混在一起。 */
+    /** 设备仅校验采集接口，卫星及指令响应沿用任务校验。 */
     private static void requireConfig(CollectInterfaceRuntimeConfig config) {
-        if (config == null || config.getTaskId() == null || config.getTaskId().trim().isEmpty()
-                || config.getInterfaceId() == null || config.getInterfaceId() <= 0) {
+        if (config == null || config.getInterfaceId() == null || config.getInterfaceId() <= 0) {
+            throw new IllegalArgumentException("遥测写入缺少有效采集接口");
+        }
+        if (CollectionDataType.require(config.getRpcEnabled()) != CollectionDataType.DEVICE
+                && (config.getTaskId() == null || config.getTaskId().trim().isEmpty())) {
             throw new IllegalArgumentException("遥测写入缺少有效任务或采集接口");
         }
     }

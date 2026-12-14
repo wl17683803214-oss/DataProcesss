@@ -176,13 +176,16 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             String transferName) {
         // 传输层字节用于秒级速率，采集量要等解析出完整PDXP帧后再累计。
         statistics.recordReceivedBytes(config, packetData.length);
-        // 入队前固定任务快照，卫星遥测在解析到实际代号后从该快照匹配。
+        // 设备按包头BID归属，卫星遥测在解析到实际代号后从任务快照匹配。
+        CollectionDataType dataType = CollectionDataType.require(config.getRpcEnabled());
         CurrentExperimentTaskCache.Snapshot taskSnapshot =
-                currentTaskCache == null ? null : currentTaskCache.currentSnapshot();
+                currentTaskCache == null || dataType == CollectionDataType.DEVICE
+                        ? null : currentTaskCache.currentSnapshot();
         String taskId = config.getTaskId();
-        if (taskSnapshot != null) {
-            taskId = CollectionDataType.require(config.getRpcEnabled()) == CollectionDataType.SATELLITE
-                    ? null : taskSnapshot.getTaskId();
+        if (dataType == CollectionDataType.DEVICE) {
+            taskId = "";
+        } else if (taskSnapshot != null) {
+            taskId = dataType == CollectionDataType.SATELLITE ? null : taskSnapshot.getTaskId();
         }
         ReceivedDatagram datagram = new ReceivedDatagram(config.snapshotForTask(taskId), packetData);
         try {
@@ -299,11 +302,11 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             CollectionDataType dataType,
             CurrentExperimentTaskCache.Snapshot taskSnapshot, long receivedAtMillis) {
         com.example.common.enums.DataAlarmType stage = com.example.common.enums.DataAlarmType.PACKET_PARSE;
-        // 只有本地参数处理失败且数据域已成功拆分，才允许保存异常整帧。
+        // 完整设备报文的异常回退按包头BID定位设备。
         boolean localProcessing = dataType == CollectionDataType.DEVICE;
         // 每帧独立保留BID，路由匹配失败时也可记录，避免共享配置串帧。
         if (localProcessing) {
-            config = config.snapshotForTask(config.getTaskId());
+            config = config.snapshotForTask("");
             config.setDeviceBid(packet.getBid());
         }
         boolean satelliteProcessing = dataType == CollectionDataType.SATELLITE;
@@ -340,8 +343,8 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                 java.util.Map<CollectInterfaceRuntimeConfig, TelemetryMessage> messages =
                         localProcessor.processJson(config, packet, payload);
                 if (messages.isEmpty()) {
-                    alarm(config, stage, "当前JSON数据域未匹配有效遥测参数");
-                    return;
+                    // 无有效参数与 JSON 解析异常共用一次异常帧提交和告警。
+                    throw new IllegalArgumentException("当前JSON数据域未匹配有效遥测参数");
                 }
                 stage = com.example.common.enums.DataAlarmType.CALIBRATION_RULE;
                 // 使用命中页签的设备身份执行校准、统计和结果提交。
@@ -366,7 +369,7 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                 // 本地没有解析结果时只保存异常整帧，RPC没有结果时保持不入库。
                 if (localProcessing) {
                     abnormalFrameAttempted = true;
-                    saveLocalAbnormalFrame(config, packet);
+                    submitDeviceFailureFrame(config, packet, receivedAtMillis, "未生成有效遥测结果");
                 }
                 alarm(config, stage, "包序号：" + packet.getSequenceNumber() + "；未生成有效遥测结果，不写参数、不发送遥测消息");
                 LOGGER.info("遥测消息转换失败，不写参数、不发送遥测消息，接口编号：{}，包序号：{}",
@@ -422,16 +425,20 @@ public class PdxpProtocolHandler implements ProtocolHandler {
             statistics.recordFrameProcessing(
                     config.getTaskId(), config.getInterfaceId());
         } catch (Exception exception) {
-            // 仅回退本地参数处理阶段，不把数据域拆分、RPC、校准或结果任务错误误记为帧异常。
-            if (localProcessing && payloadParsed && !abnormalFrameAttempted
-                    && stage == com.example.common.enums.DataAlarmType.PROCESS_CONFIG) {
-                saveLocalAbnormalFrame(config, packet);
+            // 数据域拆分和参数解包失败都保留完整设备报文，校准告警沿用业务处理路径。
+            String reason = "包序号：" + packet.getSequenceNumber() + "；" + exception.getMessage();
+            if (localProcessing && !abnormalFrameAttempted
+                    && (!payloadParsed || stage == DataAlarmType.PROCESS_CONFIG)) {
+                submitDeviceFailureFrame(config, packet, receivedAtMillis, reason);
             }
             // 校准层已记录具体参数时不重复生成接口级告警。
             if (!payloadParsed) {
-                // 已拆出完整PDXP帧但数据域失败时，仅推送该帧的原码。
-                reportParseFailure(config, packet.getRawPacket(), receivedAtMillis,
-                        "数据域拆分失败，包序号：" + packet.getSequenceNumber() + "；" + exception.getMessage());
+                // 设备已提交异常帧，这里只记录数据域拆分告警。
+                if (localProcessing) {
+                    alarm(config, DataAlarmType.PACKET_PARSE, "数据域拆分失败，" + reason);
+                } else {
+                    reportParseFailure(config, packet.getRawPacket(), receivedAtMillis, "数据域拆分失败，" + reason);
+                }
             } else if (!(exception instanceof com.example.dataprocess.exception.RecordedDataAlarmException)) {
                 alarm(config, stage, "包序号：" + packet.getSequenceNumber() + "；当前帧处理失败：" + exception.getMessage());
             }
@@ -445,17 +452,13 @@ public class PdxpProtocolHandler implements ProtocolHandler {
         }
     }
 
-    /** 异常整帧异步保存失败不能掩盖原始参数解析错误。 */
-    private void saveLocalAbnormalFrame(CollectInterfaceRuntimeConfig config,
-            PdxpParser.PdxpPacket packet) {
+    /** 原码和 JSON 共用设备异常帧入口，提交失败时保留原始解析告警。 */
+    private void submitDeviceFailureFrame(CollectInterfaceRuntimeConfig config, PdxpParser.PdxpPacket packet,
+            long receivedAtMillis, String reason) {
         try {
-            // 先由已有线程池组装异常帧，再提交同对象的跨帧入库缓冲。
-            if (resultDispatcher.submitAbnormalLocalFrame(config, packet)) {
-                LOGGER.info("本地参数解析失败，异常整帧已提交入库处理，接口编号：{}，包序号：{}",
-                        config.getInterfaceId(), packet.getSequenceNumber());
-            }
+            resultDispatcher.submitDeviceFailureFrame(config, packet, receivedAtMillis, reason);
         } catch (RuntimeException exception) {
-            LOGGER.error("本地异常整帧任务提交失败，接口编号：{}，包序号：{}",
+            LOGGER.error("设备异常帧任务提交失败，接口编号：{}，包序号：{}",
                     config.getInterfaceId(), packet.getSequenceNumber(), exception);
         }
     }
