@@ -156,11 +156,10 @@ public class LocalDataProcessor implements DataProcessor {
         }
         // 绑定页签的设备身份，业务标识沿用包头BID。
         CollectInterfaceRuntimeConfig bound = sheet.bind(config);
-        FrameIdentity identity = frameIdentity(bound);
+        FrameIdentity identity = frameIdentity(bound, packet.getBid());
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
-        TelemetryMessage.Builder message = messageBuilder(data, time, identity)
-                .setBussinessId(packet.getBid());
+        TelemetryMessage.Builder message = messageBuilder(data, time, identity);
         // 按所选页签的定义填充参数信息并解析参数值。
         for (Map.Entry<String, JsonNode> entry : values.entrySet()) {
             String symbol = entry.getKey();
@@ -248,7 +247,8 @@ public class LocalDataProcessor implements DataProcessor {
         List<PdxpDecodePlan.Field> fields = decodePlan.fieldsForPayload(data.length);
         Instant time = packet.getSendDate().atStartOfDay()
                 .plus(packet.getTimeSinceMidnight()).toInstant(ZoneOffset.ofHours(8));
-        FrameIdentity identity = frameIdentity(config);
+        // 通道取命中页签的名称，消息业务标识取接收到的BID。
+        FrameIdentity identity = frameIdentity(config, packet.getBid());
         TelemetryMessage.Builder message = messageBuilder(data, time, identity);
         // 第二步：先提取本帧全部字段原码，后面的遥测也能作为当前公式的参数。
         long rawStart = timed ? System.nanoTime() : 0L;
@@ -502,23 +502,16 @@ public class LocalDataProcessor implements DataProcessor {
         return new BigInteger(1, reversed);
     }
 
-    /** 查询并拆分当前帧对应的设备工作表名称。 */
-    private FrameIdentity frameIdentity(CollectInterfaceRuntimeConfig config) {
+    /** 从命中的设备页签提取通道名称，并使用包头BID作为业务标识。 */
+    private FrameIdentity frameIdentity(CollectInterfaceRuntimeConfig config, String bid) {
         // 设备名称在接口同步时加载，处理线程只读取当前快照。
         String deviceName = trim(config.getDeviceSatelliteName());
-        return splitFrameIdentity(deviceName);
-    }
-
-    /** 将设备名称拆成通道名称和业务标识。 */
-    private FrameIdentity splitFrameIdentity(String deviceName) {
         int separator = deviceName.indexOf('_');
         if (separator <= 0 || separator == deviceName.length() - 1) {
             throw new IllegalArgumentException(
                     "设备名称必须使用“通道名称_业务标识”格式：" + deviceName);
         }
-        return new FrameIdentity(
-                deviceName.substring(0, separator).trim(),
-                deviceName.substring(separator + 1).trim());
+        return new FrameIdentity(deviceName.substring(0, separator).trim(), bid);
     }
 
     /** 解析状态边界。 */

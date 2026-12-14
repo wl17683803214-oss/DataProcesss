@@ -24,9 +24,9 @@ info:
     通过fields中的参数解析配置id关联当前任务下的设备卫星信息，本地处理不填写satCode，设备名称第一个下划线前后分别写入channelName和bussinessId；Proto的frame_raw_data按data-processing.pdxp配置去掉数据域开头自定义数据和末尾遥测帧头，默认5和4字节，配置0表示没有；传输头默认2字节，也可配置为0或其他长度，PDXP标准包头固定32字节，GreptimeDB整帧表raw保留完整采集帧及各类头。字段按低位优先取位并低位对齐，Lua脚本根据公式编号选择整数或浮点等解码方式；先提取同帧全部原码，再按parameterTypes将processParam中的关联遥测代号替换为小端无符号原码整数，未声明位置仍为数值常量；processParam用斜线分隔并按顺序传递，decimalPlaces指定数值四舍五入小数位数，状态范围按计算后的结果判断。
     示例：遥测数据为CD AB，三行配置(tableIndex, telemetryCode, bitWidth)为(1, TM001, 3)、(2, TM002, 9)、(3, TM003, 4)，对应原始值为5、377、10，汇总为一帧TelemetryMessage。
     每项Telemetry的table_index取tableIndex、tm_symbol及字典键取telemetryCode；公式类型为空或编号未找到对应脚本时，统一输出小端无符号原码及精确文本，value_type为RAW，沿用原码状态检查、校准和入库流程，不因缺少脚本产生参数处理失败告警。已找到脚本但参数无效、执行失败或结果不合法时保留raw_data，value_type为BINARY，不生成计算值，并记录参数处理失败告警，其他参数继续。BINARY和TEXT不参与数值校准，数据库数值为NULL；本地数值或文本参数后续正常处理不再自动恢复PROCESS_CONFIG告警，故障记录和人工处理功能保留。
-    PDXP结果MQ发送：设备、卫星和指令响应在处理完成后进入按采集接口主键隔离的内存缓冲，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本接口当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个接口串行发送并以接口主键作为RocketMQ顺序分组；消费端需要配合顺序消费。仅对待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。发送失败保留消息重试，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
+    PDXP结果MQ发送：设备遥测按采集接口主键与已解析BID组合建立独立排序和去重缓冲，卫星和指令响应仍按采集接口主键隔离，同接口各BID共用接口容量上限，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本排序分组当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个排序分组内串行发送，RocketMQ顺序分组仍使用接口主键；消费端需要配合顺序消费。仅对同一排序分组待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。发送失败保留消息重试，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
     PDXP结果开关：处理服务以greptime.enabled控制正常整帧、异常整帧和参数入库，以data-processing.result.message-order.send-enabled控制遥测与指令响应的实际MQ发送。关闭MQ后仍入队、等待并排序，到期移除且不补发；实时缓存和推送独立运行。两个开关默认开启，修改后重启处理服务生效。
-    设备PDXP包头BID按小端读取，原码多选和JSON使用解出的无符号数值转成八位大写十六进制字符串匹配协议页签。例如包头字节04 03 02 01匹配后缀01020304。
+    设备PDXP包头BID按小端读取，原码单选、多选及JSON均将解出的无符号数值转成八位大写十六进制字符串，在协议配置的页签中匹配，并将该值写入Proto的bussinessId。例如包头字节04 03 02 01匹配后缀01020304。BID未匹配时记录告警。
     设备PDXP数据域格式选JSON时，只在包头BID定位的页签内匹配首个任务节点下各链路SystemParam的遥测代号。任务与链路键名动态读取，报文内重复代号按出现顺序保留最后一个值。
     JSON字符串输出TEXT，按遥测代号配置的日期时间字符串成功解析后输出TIME并保存Unix秒；JSON数值输出DOUBLE，沿用数值状态与报警逻辑。命中有效参数时生成一条设备遥测消息，Proto的bussinessId取包头BID。
     设备页签导入采用名称_BID。同名且同BID时保留设备主键并覆盖参数。协议配置仍沿用configParams，支持deviceSatelliteIds多选，旧deviceSatelliteId兼容单选。
@@ -2143,7 +2143,7 @@ paths:
                   type: string
                   enum: [RAW, JSON]
                   default: RAW
-                  description: 仅设备PDXP接口使用。原码多选和JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
+                  description: 仅设备PDXP接口使用。原码单选、多选及JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
                 telemetryHeaderPosition:
                   type: integer
                   nullable: true
@@ -2456,7 +2456,7 @@ paths:
                   type: string
                   enum: [RAW, JSON]
                   default: RAW
-                  description: 仅设备PDXP接口使用。原码多选和JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
+                  description: 仅设备PDXP接口使用。原码单选、多选及JSON均按包头BID定位页签，JSON只匹配该页签的遥测代号。
                 telemetryHeaderPosition:
                   type: integer
                   nullable: true

@@ -57,8 +57,10 @@ public class InterfaceMessageOrderBuffer {
     private final DataAlarmRecorder alarmRecorder;
     /** 所有接口共享调度线程，但每个接口的同一个周期任务不会重叠执行。 */
     private final ScheduledThreadPoolExecutor scheduler;
-    /** 只按采集接口主键分组，不按信源拆分队列。 */
-    private final ConcurrentMap<Long, InterfaceQueue> interfaces = new ConcurrentHashMap<>();
+    /** 设备按接口和BID分组，其他数据仍按接口分组。 */
+    private final ConcurrentMap<String, InterfaceQueue> interfaces = new ConcurrentHashMap<>();
+    /** 同一接口的各个排序队列共用容量额度，避免拆分后放大内存上限。 */
+    private final ConcurrentMap<Long, AtomicInteger> interfaceCounts = new ConcurrentHashMap<>();
     /** 使用原子额度限制无锁队列，不调用线性复杂度的队列长度统计。 */
     private final AtomicInteger pendingCount = new AtomicInteger();
     private final AtomicLong pendingBytes = new AtomicLong();
@@ -106,7 +108,11 @@ public class InterfaceMessageOrderBuffer {
                 report(config, sequenceNumber, "消息缓冲正在关闭或接口、包序号、消息长度无效", null);
                 return false;
             }
-            InterfaceQueue queue = interfaces.computeIfAbsent(config.getInterfaceId(), this::createQueue);
+            // 设备帧已在协议处理阶段固定BID，独立排序避免不同设备的同包号互相去重。
+            Long interfaceId = config.getInterfaceId();
+            String bid = config.getDeviceBid();
+            String queueKey = interfaceId + (bid == null || bid.isEmpty() ? "" : ":" + bid);
+            InterfaceQueue queue = interfaces.computeIfAbsent(queueKey, key -> createQueue(interfaceId));
             long bytes = serializedSize + RECORD_OVERHEAD_BYTES;
             // 第二步：依次预占接口条数、全局条数和字节额度，失败时归还已占额度。
             if (!reserveCount(queue.count, properties.getMessageOrder().getMaxPendingPerInterface())) {
@@ -132,9 +138,10 @@ public class InterfaceMessageOrderBuffer {
         }
     }
 
-    /** 每个接口只登记一个周期任务，由调度器保证前后执行之间的可见性和互斥。 */
+    /** 每个排序分组登记一个周期任务，各分组共用接口容量。 */
     private InterfaceQueue createQueue(Long interfaceId) {
-        InterfaceQueue queue = new InterfaceQueue(interfaceId);
+        InterfaceQueue queue = new InterfaceQueue(interfaceId,
+                interfaceCounts.computeIfAbsent(interfaceId, key -> new AtomicInteger()));
         long interval = properties.getMessageOrder().getScanIntervalMillis();
         queue.future = scheduler.scheduleWithFixedDelay(queue, interval, interval, TimeUnit.MILLISECONDS);
         return queue;
@@ -229,7 +236,7 @@ public class InterfaceMessageOrderBuffer {
         /** 多个业务线程只向无锁入口投递。 */
         private final ConcurrentLinkedQueue<PendingMessage> incoming = new ConcurrentLinkedQueue<>();
         /** 接口条数包含尚未移入排序索引的消息及重试消息。 */
-        private final AtomicInteger count = new AtomicInteger();
+        private final AtomicInteger count;
         /** 序号索引同时负责去重和按序取出，插入及删除均为对数复杂度。 */
         private final NavigableMap<Long, PendingMessage> bySequence = new TreeMap<>();
         /** 到期索引支持在小序号被提前发送时同步删除，避免残留到期记录。 */
@@ -249,8 +256,9 @@ public class InterfaceMessageOrderBuffer {
         /** 原批一直保留在排序索引中，失败重试也使用同一批成员。 */
         private PendingBatch pendingBatch;
 
-        private InterfaceQueue(Long interfaceId) {
+        private InterfaceQueue(Long interfaceId, AtomicInteger count) {
             this.interfaceId = interfaceId;
+            this.count = count;
         }
 
         /** 捕获非预期运行异常，防止调度器取消此接口后续所有执行。 */

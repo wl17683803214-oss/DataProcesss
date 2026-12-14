@@ -359,8 +359,11 @@ public class PdxpProtocolHandler implements ProtocolHandler {
                 }
                 return;
             }
-            // 多选原码协议通过包头BID固定本帧的设备身份和解析计划。
-            if (localProcessing && config.getPdxpDeviceRoutes() != null) {
+            // 单选和多选原码统一按包头BID绑定设备身份和解析计划。
+            if (localProcessing) {
+                if (config.getPdxpDeviceRoutes() == null) {
+                    throw new IllegalArgumentException("设备原码协议缺少BID页签配置");
+                }
                 config = config.getPdxpDeviceRoutes().byBid(packet.getBid()).bind(config);
             }
             Optional<TelemetryMessage> processedMessage =
