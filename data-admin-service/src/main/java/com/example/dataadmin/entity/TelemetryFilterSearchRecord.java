@@ -8,6 +8,8 @@ public class TelemetryFilterSearchRecord {
     private Long deviceSatelliteId;
     /** 设备卫星名称。 */
     private String deviceSatelliteName;
+    /** 参数所属系统主键。 */
+    private Long systemId;
     /** 导入文件中的所属系统完整路径。 */
     private String systemName;
     /** 遥测参数名称。 */
@@ -23,6 +25,8 @@ public class TelemetryFilterSearchRecord {
     public void setDeviceSatelliteId(Long value) { this.deviceSatelliteId = value; }
     public String getDeviceSatelliteName() { return deviceSatelliteName; }
     public void setDeviceSatelliteName(String value) { this.deviceSatelliteName = value; }
+    public Long getSystemId() { return systemId; }
+    public void setSystemId(Long value) { this.systemId = value; }
     public String getSystemName() { return systemName; }
     public void setSystemName(String value) { this.systemName = value; }
     public String getTelemetryName() { return telemetryName; }

@@ -3,6 +3,7 @@ package com.example.dataadmin.dto.collection;
 import javax.validation.constraints.Max;
 import javax.validation.constraints.Min;
 import javax.validation.constraints.NotNull;
+import java.util.List;
 
 /**
  * 采集接口分页查询参数。
@@ -21,6 +22,29 @@ public class InterfaceQueryRequest {
     @Min(value = 0, message = "采集数据类型只能为0、1或2")
     @Max(value = 2, message = "采集数据类型只能为0、1或2")
     private Integer rpcEnabled;
+
+    /** 排除指定采集数据类型，不限制其他类型编码。 */
+    @Min(0)
+    private Integer excludeRpcEnabled;
+
+    public Integer getExcludeRpcEnabled() {
+        return excludeRpcEnabled;
+    }
+
+    public void setExcludeRpcEnabled(Integer excludeRpcEnabled) {
+        this.excludeRpcEnabled = excludeRpcEnabled;
+    }
+
+    /** 多选采集数据类型，非空时优先于单选参数。 */
+    private List<@NotNull @Min(0) @Max(2) Integer> rpcEnabledList;
+
+    public List<Integer> getRpcEnabledList() {
+        return rpcEnabledList;
+    }
+
+    public void setRpcEnabledList(List<Integer> rpcEnabledList) {
+        this.rpcEnabledList = rpcEnabledList;
+    }
 
     public Integer getRpcEnabled() {
         return rpcEnabled;

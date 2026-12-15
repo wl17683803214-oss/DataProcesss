@@ -7,6 +7,9 @@ import java.util.List;
 
 /** 参数配置数据访问，任务ID始终参与查询和修改。 */
 public interface TelemetryParseRuleConfigMapper {
+    /** 查询有效系统及其子系统的参数，空系统保留一条无参数主键的记录。 */
+    List<TelemetryParseRuleConfig> findActiveInSystemTree(@Param("systemId") Long systemId);
+
     /** 按任务和设备卫星主键逻辑删除当前有效记录。 */
     int deleteByDevice(@Param("taskId") String taskId, @Param("deviceSatelliteId") Long deviceSatelliteId);
     /** 查询当前任务所选设备卫星的参数。 */

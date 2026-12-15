@@ -27,7 +27,7 @@ info:
     PDXP结果MQ发送：设备遥测按采集接口主键与已解析BID组合建立独立排序和去重缓冲，卫星和指令响应仍按采集接口主键隔离，同接口各BID共用接口容量上限，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本排序分组当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个排序分组内串行发送，RocketMQ顺序分组仍使用接口主键；消费端需要配合顺序消费。仅对同一排序分组待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。发送失败保留消息重试，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
     PDXP结果开关：处理服务以greptime.enabled控制正常整帧、异常整帧和参数入库，以data-processing.result.message-order.send-enabled控制遥测与指令响应的实际MQ发送。关闭MQ后仍入队、等待并排序，到期移除且不补发；实时缓存和推送独立运行。两个开关默认开启，修改后重启处理服务生效。
     设备PDXP包头BID按小端读取，原码单选、多选及JSON均将解出的无符号数值转成八位大写十六进制字符串，在协议配置的页签中匹配，并将该值写入Proto的bussinessId。例如包头字节04 03 02 01匹配后缀01020304。BID未匹配时记录告警。
-    设备PDXP数据域格式选JSON时，只在包头BID定位的页签内匹配首个任务节点下各链路SystemParam的遥测代号。任务与链路键名动态读取，报文内重复代号按出现顺序保留最后一个值。
+    设备PDXP数据域格式选JSON时，按报文顺序遍历顶层所有数组（动态任务编号下的链路数组或DeviceParam设备数组），只读取各元素的Param对象。仅匹配包头BID对应页签的遥测代号，跨任务、链路或设备重复的代号保留最后一个有效值，整包合并为一条遥测消息。
     JSON字符串输出TEXT，按遥测代号配置的日期时间字符串成功解析后输出TIME并保存Unix秒；JSON数值输出DOUBLE，沿用数值状态与报警逻辑。命中有效参数时生成一条设备遥测消息，Proto的bussinessId取包头BID。
     设备页签导入采用名称_BID。同名且同BID时保留设备主键并覆盖参数。协议配置仍沿用configParams，支持deviceSatelliteIds多选，旧deviceSatelliteId兼容单选。
   version: 2.9.2
@@ -1855,7 +1855,7 @@ paths:
             name: 内部接口
             description: 2 表示内部接口
       - name: rpcEnabled
-        description: 采集数据类型，省略时查询全部
+        description: 单选采集数据类型；rpcEnabledList非空时优先使用多选条件
         in: query
         schema:
           type: integer
@@ -1867,6 +1867,26 @@ paths:
             name: 卫星
           - value: 2
             name: 指令响应
+      - name: rpcEnabledList
+        in: query
+        required: false
+        description: 多选采集数据类型，0设备、1卫星、2指令响应；非空时优先于rpcEnabled。排除卫星请使用excludeRpcEnabled=1。
+        style: form
+        explode: false
+        schema:
+          type: array
+          items:
+            type: integer
+            enum: [0, 1, 2]
+        example: [0, 2]
+      - name: excludeRpcEnabled
+        in: query
+        required: false
+        description: 排除指定采集数据类型，传1排除卫星并返回其他所有类型，包括后续扩展类型；与其他筛选条件同时生效。
+        schema:
+          type: integer
+          minimum: 0
+        example: 1
       - name: transferType
         description: 数据传输方式。枚举：1 UDP，2 TCP，3 HTTP
         in: query
@@ -4589,7 +4609,7 @@ paths:
       - 数据处理
       summary: 按需展开遥测参数筛选树
       description: |-
-        必须传taskId、selectionType和targetId以确定独立的勾选场景。仅传这三个参数返回设备；增加deviceSatelliteId返回直属参数和根系统；同时增加systemId返回该系统直属参数和子系统。传非空telemetryCode时去除首尾空白，按代号包含内容模糊查询当前任务的全部匹配参数，百分号和下划线作为普通字符处理，直接返回可勾选节点和所属设备；此时不能传deviceSatelliteId或systemId。接口不分页，且不返回children字段。
+        传 selectionType 和 targetId 确定勾选场景。未传遥测代号时按层展开，首层返回设备，传 deviceSatelliteId 返回直属参数和根系统，再传 systemId 返回直属参数和子系统。传入非空 telemetryCode 时按代号包含内容搜索，返回设备、所属系统文件夹及匹配参数组成的树。未分类参数直接挂在设备下。只有搜索结果中的设备和系统节点包含 children。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       parameters:
       - name: selectionType
@@ -4638,7 +4658,7 @@ paths:
       - name: telemetryCode
         in: query
         required: false
-        description: 遥测代号包含搜索，输入TM001可匹配TM001、TM001A和XXTM001，自动去除首尾空白；百分号和下划线作为普通字符处理。传入非空值时不能同时传deviceSatelliteId或systemId，返回全部匹配参数
+        description: 遥测代号包含搜索，输入TM001可匹配TM001、TM001A和XXTM001，自动去除首尾空白；百分号和下划线作为普通字符处理。传入非空值时不能同时传deviceSatelliteId或systemId，按设备及所属系统文件夹返回匹配参数
         schema:
           type: string
       responses:
@@ -4656,37 +4676,7 @@ paths:
                   data:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        id:
-                          type: integer
-                          format: int64
-                        label:
-                          type: string
-                        nodeType:
-                          type: string
-                          enum:
-                          - device
-                          - system
-                          - parameter
-                        nodeTypeName:
-                          type: string
-                        selectable:
-                          type: boolean
-                        checked:
-                          type: boolean
-                        hasChildren:
-                          type: boolean
-                        deviceSatelliteId:
-                          type: integer
-                          format: int64
-                          description: 搜索结果所属设备卫星主键
-                        deviceSatelliteName:
-                          type: string
-                          description: 搜索结果所属设备卫星名称
-                        systemName:
-                          type: string
-                          description: 搜索结果所属系统完整路径，未分类时不返回
+                      $ref: '#/components/schemas/TelemetryFilterTreeNode'
               examples:
                 expand:
                   summary: 展开设备层级
@@ -4714,16 +4704,32 @@ paths:
                     code: 200
                     message: 操作成功
                     data:
-                    - id: 81
-                      label: 电压/TMK1001
-                      nodeType: parameter
-                      nodeTypeName: 遥测参数
-                      selectable: true
-                      checked: true
-                      hasChildren: false
-                      deviceSatelliteId: 12
-                      deviceSatelliteName: XX12卫星
-                      systemName: 测控系统\姿态控制
+                    - id: 12
+                      label: XX12卫星
+                      nodeType: device
+                      nodeTypeName: 设备卫星
+                      selectable: false
+                      checked: false
+                      hasChildren: true
+                      children:
+                      - id: 21
+                        label: 测控系统
+                        nodeType: system
+                        nodeTypeName: 所属系统
+                        selectable: false
+                        checked: false
+                        hasChildren: true
+                        children:
+                        - id: 81
+                          label: 电压/TMK1001
+                          nodeType: parameter
+                          nodeTypeName: 遥测参数
+                          selectable: true
+                          checked: true
+                          hasChildren: false
+                          deviceSatelliteId: 12
+                          deviceSatelliteName: XX12卫星
+                          systemName: 测控系统
         '400':
           description: 遥测代号搜索与设备或系统展开参数不能同时使用
           content:
@@ -4812,6 +4818,59 @@ paths:
                 code: 200
                 message: 操作成功
                 data: true
+  /processing/telemetry-filter-selection/select-system:
+    post:
+      tags:
+      - 数据处理
+      summary: 全选系统及其下级系统的遥测参数
+      description: 仅在筛选树的系统节点使用。后端根据系统主键定位设备并展开全部下级系统，已勾选参数保留，空系统返回成功。系统无效或场景校验失败时返回参数错误。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [systemId, selectionType, targetId]
+              properties:
+                systemId:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  description: nodeType 为 system 的节点主键，设备归属由后端确定
+                selectionType:
+                  type: integer
+                  enum: [1, 2, 3, 4]
+                  description: 1处理后数据表格，2处理后数据曲线，3数据可视化表格，4数据可视化曲线
+                targetId:
+                  type: integer
+                  format: int64
+                  description: 场景1或2传0，场景3或4传当前用户的对应组件主键
+            example:
+              systemId: 35
+              selectionType: 1
+              targetId: 0
+      responses:
+        '200':
+          description: 操作成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: {type: integer}
+                  message: {type: string}
+                  data: {type: boolean}
+              example:
+                code: 200
+                message: 操作成功
+                data: true
+        '400':
+          description: 请求参数、系统或场景无效
+          content:
+            application/json:
+              example:
+                code: 400
+                message: 不存在有效的所属系统
   /processing/telemetry-filter-selection/clear:
     post:
       tags:
@@ -6621,6 +6680,43 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    TelemetryFilterTreeNode:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        label:
+          type: string
+        nodeType:
+          type: string
+          enum:
+          - device
+          - system
+          - parameter
+        nodeTypeName:
+          type: string
+        selectable:
+          type: boolean
+        checked:
+          type: boolean
+        hasChildren:
+          type: boolean
+        deviceSatelliteId:
+          type: integer
+          format: int64
+          description: 搜索结果所属设备卫星主键
+        deviceSatelliteName:
+          type: string
+          description: 搜索结果所属设备卫星名称
+        systemName:
+          type: string
+          description: 搜索结果所属系统完整路径，未分类时不返回
+        children:
+          type: array
+          description: 搜索模式中设备或系统文件夹的匹配子节点
+          items:
+            $ref: '#/components/schemas/TelemetryFilterTreeNode'
     InterfaceSpeedMqMessage:
       type: object
       description: 每秒发送的一条全局采集速度全量快照，消息体为UTF-8 JSON文本，主题由管理服务interface-speed-report.topic配置。

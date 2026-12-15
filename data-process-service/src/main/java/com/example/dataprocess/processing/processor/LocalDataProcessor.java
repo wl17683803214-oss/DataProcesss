@@ -118,36 +118,28 @@ public class LocalDataProcessor implements DataProcessor {
                 .setFrameCheckStatus(true);
     }
 
-    /** 按包头BID定位设备，在第一个任务内遍历链路并组装一条设备消息。 */
+    /** 按包头BID定位页签，将所有任务链路或设备的参数合并为一条消息。 */
     public Map<CollectInterfaceRuntimeConfig, TelemetryMessage> processJson(
             CollectInterfaceRuntimeConfig config, PdxpParser.PdxpPacket packet,
             PdxpDataPayload payload) throws java.io.IOException {
         byte[] data = payload.getData();
         JsonNode root = jsonReader.readTree(data);
-        if (root == null || !root.isObject() || !root.elements().hasNext()) {
-            throw new IllegalArgumentException("设备JSON数据域缺少任务对象");
-        }
-        JsonNode task = root.elements().next();
-        if (!task.isObject()) {
-            throw new IllegalArgumentException("设备JSON首个任务节点必须为对象");
+        if (root == null || !root.isObject() || root.size() == 0) {
+            throw new IllegalArgumentException("设备JSON数据域必须为非空对象");
         }
         PdxpDeviceRoutes routes = config.getPdxpDeviceRoutes();
         // 只采集包头BID对应页签中配置的参数。
         PdxpDeviceRoutes.Sheet sheet = routes.byBid(packet.getBid());
         Map<String, JsonNode> values = new LinkedHashMap<>();
         long duplicates = 0;
-        // 动态遍历链路名称，只采集SystemParam的字符串与数值字段。
-        for (JsonNode link : task) {
-            Iterator<Map.Entry<String, JsonNode>> parameters = link.path("SystemParam").fields();
-            while (parameters.hasNext()) {
-                Map.Entry<String, JsonNode> entry = parameters.next();
-                JsonNode value = entry.getValue();
-                if (sheet.field(entry.getKey()) == null || (!value.isTextual() && !value.isNumber())) {
-                    continue;
-                }
-                if (values.put(entry.getKey(), value) != null) {
-                    duplicates++;
-                }
+        // 顶层键可以是动态任务编号或DeviceParam，按报文顺序遍历所有数组。
+        for (JsonNode group : root) {
+            if (!group.isArray()) {
+                continue;
+            }
+            // 仅从每条链路或设备的Param对象读取参数。
+            for (JsonNode item : group) {
+                duplicates += collectJsonParameters(item.path("Param"), sheet, values);
             }
         }
         statistics.recordDuplicate(config, duplicates);
@@ -181,6 +173,27 @@ public class LocalDataProcessor implements DataProcessor {
             message.putTelemetries(symbol, parameter.build());
         }
         return java.util.Collections.singletonMap(bound, message.build());
+    }
+
+    /** 合并当前参数对象中的有效值，返回本次覆盖的代号数量。 */
+    private long collectJsonParameters(JsonNode params, PdxpDeviceRoutes.Sheet sheet,
+            Map<String, JsonNode> values) {
+        long duplicates = 0;
+        // 缺失或非对象节点的字段迭代器为空。
+        Iterator<Map.Entry<String, JsonNode>> parameters = params.fields();
+        while (parameters.hasNext()) {
+            Map.Entry<String, JsonNode> entry = parameters.next();
+            JsonNode value = entry.getValue();
+            // 仅接收当前页签中配置的字符串和数值参数。
+            if (sheet.field(entry.getKey()) == null || (!value.isTextual() && !value.isNumber())) {
+                continue;
+            }
+            // 同一报文内按遍历顺序保留最后一个有效值。
+            if (values.put(entry.getKey(), value) != null) {
+                duplicates++;
+            }
+        }
+        return duplicates;
     }
 
     /** 按JSON值类型组装参数，数值复用原有状态范围逻辑。 */

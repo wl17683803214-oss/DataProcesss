@@ -3,6 +3,7 @@ package com.example.dataadmin.service;
 import com.example.dataadmin.config.OperationLogAdvice;
 import com.example.dataadmin.dto.processing.TelemetryFilterClearRequest;
 import com.example.dataadmin.dto.processing.TelemetryFilterSelectionRequest;
+import com.example.dataadmin.dto.processing.TelemetrySystemSelectRequest;
 import com.example.dataadmin.entity.MonitorDashboardWidget;
 import com.example.dataadmin.entity.TelemetryParseRuleConfig;
 import com.example.dataadmin.entity.TelemetryFilterSearchRecord;
@@ -23,7 +24,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -106,25 +110,70 @@ public class TelemetryFilterService {
         return nodes;
     }
 
-    /** 遥测代号搜索直接返回当前任务全部匹配的可勾选参数。 */
+    /** 按设备和所属系统文件夹组织命中的遥测参数。 */
     private List<TelemetryFilterNodeVO> search(String taskId, String telemetryCode,
             int selectionType, long targetId) {
-        // 去除输入两端空白后按遥测代号的包含内容查询。
-        String code = telemetryCode.trim();
-        List<TelemetryFilterNodeVO> nodes = new ArrayList<>();
+        // 沿用现有的代号匹配和勾选状态查询，再按设备归集命中参数。
+        Map<Long, List<TelemetryFilterSearchRecord>> matchesByDevice = new LinkedHashMap<>();
         for (TelemetryFilterSearchRecord record : ruleMapper.searchByTelemetryCode(
-                taskId, code, selectionType, targetId)) {
-            String name = record.getTelemetryName() == null ? "" : record.getTelemetryName();
-            TelemetryFilterNodeVO node = TelemetryFilterNodeVO.of(record.getId(),
-                    name + "/" + record.getTelemetryCode(), TelemetryFilterNodeType.PARAMETER,
-                    Boolean.TRUE.equals(record.getChecked()), false);
-            node.setDeviceSatelliteId(record.getDeviceSatelliteId());
-            node.setDeviceSatelliteName(record.getDeviceSatelliteName());
-            // 直接使用导入时保存的完整系统路径，不逐条查询系统表。
-            node.setSystemName(record.getSystemName());
-            nodes.add(node);
+                taskId, telemetryCode.trim(), selectionType, targetId)) {
+            matchesByDevice.computeIfAbsent(record.getDeviceSatelliteId(), id -> new ArrayList<>())
+                    .add(record);
         }
-        return nodes;
+
+        // 每个命中设备只读取一次分类配置，按系统主键复用文件夹节点。
+        List<TelemetryFilterNodeVO> devices = new ArrayList<>();
+        for (Map.Entry<Long, List<TelemetryFilterSearchRecord>> entry : matchesByDevice.entrySet()) {
+            Long deviceId = entry.getKey();
+            List<TelemetryFilterSearchRecord> records = entry.getValue();
+            TelemetryFilterNodeVO device = TelemetryFilterNodeVO.of(
+                    deviceId, records.get(0).getDeviceSatelliteName(), TelemetryFilterNodeType.DEVICE, false, false);
+            Map<Long, TelemetrySystemConfig> systems = new HashMap<>();
+            for (TelemetrySystemConfig system : systemMapper.findByDevice(taskId, deviceId)) {
+                systems.put(system.getId(), system);
+            }
+            Map<Long, TelemetryFilterNodeVO> folders = new HashMap<>();
+
+            // 参数沿用原有主键和勾选状态，未分类参数直接挂在设备下。
+            for (TelemetryFilterSearchRecord record : records) {
+                String name = record.getTelemetryName() == null ? "" : record.getTelemetryName();
+                TelemetryFilterNodeVO parameter = TelemetryFilterNodeVO.of(record.getId(),
+                        name + "/" + record.getTelemetryCode(), TelemetryFilterNodeType.PARAMETER,
+                        Boolean.TRUE.equals(record.getChecked()), false);
+                parameter.setDeviceSatelliteId(deviceId);
+                parameter.setDeviceSatelliteName(record.getDeviceSatelliteName());
+                parameter.setSystemName(record.getSystemName());
+                resolveSearchFolder(device, record.getSystemId(), systems, folders).addChild(parameter);
+            }
+            devices.add(device);
+        }
+        return devices;
+    }
+
+    /** 沿系统父级找到已挂接的文件夹，再从上往下补齐本次命中的路径。 */
+    private TelemetryFilterNodeVO resolveSearchFolder(TelemetryFilterNodeVO device, Long systemId,
+            Map<Long, TelemetrySystemConfig> systems, Map<Long, TelemetryFilterNodeVO> folders) {
+        // 遇到缺失或循环的上级关系时停止查找，避免阻断搜索。
+        Deque<TelemetrySystemConfig> path = new ArrayDeque<>();
+        Set<Long> visited = new HashSet<>();
+        TelemetrySystemConfig system = systems.get(systemId);
+        while (system != null && !folders.containsKey(system.getId()) && visited.add(system.getId())) {
+            path.push(system);
+            systemId = system.getParentId();
+            system = systems.get(systemId);
+        }
+
+        // 只创建有匹配参数的文件夹及其上级。
+        TelemetryFilterNodeVO parent = folders.getOrDefault(systemId, device);
+        while (!path.isEmpty()) {
+            TelemetrySystemConfig current = path.pop();
+            TelemetryFilterNodeVO folder = TelemetryFilterNodeVO.of(current.getId(), current.getSystemName(),
+                    TelemetryFilterNodeType.SYSTEM, false, false);
+            parent.addChild(folder);
+            folders.put(current.getId(), folder);
+            parent = folder;
+        }
+        return parent;
     }
 
     /** 参数管理页面查询设备下全部系统层级，供前端组织树形显示。 */
@@ -184,17 +233,50 @@ public class TelemetryFilterService {
             }
         }
 
-        // 第四步：业务层记录真实变化，禁止响应日志切面再追加笼统或重复的成功日志。
+        // 按提交顺序复用勾选写入和操作日志。
+        List<TelemetryParseRuleConfig> rules = new ArrayList<>();
+        for (Long id : ids) {
+            rules.add(rulesById.get(id));
+        }
+        applySelections(request, scopeId, rules);
+    }
+
+    /** 为指定页面或组件全选系统及其下级参数。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void selectSystem(TelemetrySystemSelectRequest request) {
+        // 与单项勾选和配置导入共用事务锁，锁内校验场景及组件归属。
+        deviceMapper.lockGlobalConfiguration();
+        long scopeId = scopeService.require(null, request.getSelectionType(), request.getTargetId());
+
+        // 一次查询校验系统归属并展开参数，不单独查询设备主键。
+        List<TelemetryParseRuleConfig> rules = ruleMapper.findActiveInSystemTree(request.getSystemId());
+        if (rules.isEmpty()) {
+            throw new IllegalArgumentException("不存在有效的所属系统");
+        }
+
+        // 复用已有勾选规则，保留已选参数并只记录实际变化。
+        TelemetryFilterSelectionRequest selection = new TelemetryFilterSelectionRequest();
+        selection.setSelectionType(request.getSelectionType());
+        selection.setChecked(true);
+        applySelections(selection, scopeId, rules);
+    }
+
+    /** 按设备和遥测代号保存实际的勾选变化。 */
+    private void applySelections(TelemetryFilterSelectionRequest request, long scopeId,
+            List<TelemetryParseRuleConfig> rules) {
+        // 业务层记录真实变化，避免响应切面生成重复日志。
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (attributes != null) {
             attributes.setAttribute(OperationLogAdvice.SELECTION_RECORDED, true, RequestAttributes.SCOPE_REQUEST);
         }
 
-        // 第五步：同一设备仅查询一次已选代号，同设备同代号的多个参数共用一份勾选。
+        // 同一设备只查询一次已选代号，并跳过空系统记录和重复勾选关系。
         Map<Long, Set<String>> selectedByDevice = new HashMap<>();
         Map<Long, Set<String>> processedByDevice = new HashMap<>();
-        for (Long id : ids) {
-            TelemetryParseRuleConfig rule = rulesById.get(id);
+        for (TelemetryParseRuleConfig rule : rules) {
+            if (rule.getId() == null) {
+                continue;
+            }
             Long deviceId = rule.getDeviceSatelliteId();
             Set<String> processed = processedByDevice.computeIfAbsent(deviceId, key -> new HashSet<>());
             if (!processed.add(rule.getTelemetryCode())) {

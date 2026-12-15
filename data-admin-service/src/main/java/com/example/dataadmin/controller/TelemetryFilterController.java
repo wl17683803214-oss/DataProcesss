@@ -3,6 +3,7 @@ package com.example.dataadmin.controller;
 import com.example.common.response.ApiResponse;
 import com.example.dataadmin.dto.processing.TelemetryFilterClearRequest;
 import com.example.dataadmin.dto.processing.TelemetryFilterSelectionRequest;
+import com.example.dataadmin.dto.processing.TelemetrySystemSelectRequest;
 import com.example.dataadmin.vo.processing.TelemetrySystemNodeVO;
 import com.example.dataadmin.service.TelemetryFilterService;
 import com.example.dataadmin.vo.processing.TelemetryFilterNodeVO;
@@ -32,7 +33,7 @@ public class TelemetryFilterController {
         return ApiResponse.success(service.systems(null, deviceSatelliteId));
     }
 
-    /** 常规模式返回当前展开层级，传遥测代号时返回全部匹配参数。 */
+    /** 常规模式逐级展开，传遥测代号时按所属系统文件夹返回匹配参数。 */
     @GetMapping("/telemetry-filter-tree")
     public ApiResponse<List<TelemetryFilterNodeVO>> tree(
             @RequestParam(required = false) Long deviceSatelliteId,
@@ -51,7 +52,15 @@ public class TelemetryFilterController {
         return ApiResponse.success(true);
     }
 
-    /** 只清除指定任务下当前页面或组件的全部参数勾选。 */
+    /** 全选指定系统及其下级系统的遥测参数。 */
+    @PostMapping("/telemetry-filter-selection/select-system")
+    public ApiResponse<Boolean> selectSystem(@Valid @RequestBody TelemetrySystemSelectRequest request) {
+        // 后端展开参数范围，空系统也视为操作成功。
+        service.selectSystem(request);
+        return ApiResponse.success(true);
+    }
+
+    /** 清除当前页面或组件的全部参数勾选。 */
     @PostMapping("/telemetry-filter-selection/clear")
     public ApiResponse<Boolean> clear(@Valid @RequestBody TelemetryFilterClearRequest request) {
         // 第一步：由业务层校验清除范围并在事务内取消勾选。

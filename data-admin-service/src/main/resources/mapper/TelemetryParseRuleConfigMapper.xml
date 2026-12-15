@@ -171,7 +171,7 @@
     <select id="searchByTelemetryCode" resultType="com.example.dataadmin.entity.TelemetryFilterSearchRecord">
         select rule_config.id, rule_config.device_satellite_id,
                device.name as device_satellite_name,
-               rule_config.system_name, rule_config.telemetry_name,
+               rule_config.system_id, rule_config.system_name, rule_config.telemetry_name,
                rule_config.telemetry_code,
                case when selection.id is null then false else true end as checked
         from telemetry_parse_rule_config rule_config
@@ -272,4 +272,28 @@
             <otherwise>and 1 = 0</otherwise>
         </choose>
     </update>
+    <!-- 从有效系统展开同设备的有效子系统，保留空系统以区分系统不存在。 -->
+    <select id="findActiveInSystemTree" resultType="com.example.dataadmin.entity.TelemetryParseRuleConfig">
+        with recursive system_tree as (
+            select root.id, root.device_satellite_id
+            from telemetry_system_config root
+            inner join device_satellite device
+                on device.id = root.device_satellite_id and device.is_deleted = 0
+            where root.is_deleted = 0
+            <if test="systemId != null">and root.id = #{systemId}</if>
+            <if test="systemId == null">and 1 = 0</if>
+            union
+            select child.id, child.device_satellite_id
+            from telemetry_system_config child
+            inner join system_tree parent
+                on child.parent_id = parent.id and child.device_satellite_id = parent.device_satellite_id
+            where child.is_deleted = 0
+        )
+        select rule.id, tree.device_satellite_id, rule.telemetry_code, rule.telemetry_name, rule.system_name
+        from system_tree tree
+        left join telemetry_parse_rule_config rule
+            on rule.system_id = tree.id and rule.device_satellite_id = tree.device_satellite_id
+            and rule.is_deleted = 0
+        order by rule.id
+    </select>
 </mapper>

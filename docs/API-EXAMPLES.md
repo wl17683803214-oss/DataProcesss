@@ -766,6 +766,8 @@ roleIds=20,21
 
 ### `GET /collection/interfaces`
 
+排除卫星接口：`GET /collection/interfaces?excludeRpcEnabled=1&pageNum=1&pageSize=10`，返回除卫星以外的所有类型。原单选 `rpcEnabled` 和多选 `rpcEnabledList` 仍支持，多选非空时优先，排除条件与其他条件同时生效。
+
 入参：
 
 查询参数见 URL。可传 `interfaceName=遥测` 按接口名称包含筛选；首尾空格自动去除，空白时不限名称。分页列表和总数使用相同条件。

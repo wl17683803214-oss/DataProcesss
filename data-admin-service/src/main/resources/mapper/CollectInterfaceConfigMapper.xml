@@ -91,8 +91,19 @@
         <if test="interfaceType != null">
             and interface_type = #{interfaceType}
         </if>
-        <if test="rpcEnabled != null">
-            and coalesce(rpc_enabled, 0) = #{rpcEnabled}
+        <choose>
+            <when test="rpcEnabledList != null and rpcEnabledList.size() > 0">
+                and coalesce(rpc_enabled, 0) in
+                <foreach collection="rpcEnabledList" item="type" open="(" separator="," close=")">
+                    #{type}
+                </foreach>
+            </when>
+            <when test="rpcEnabled != null">
+                and coalesce(rpc_enabled, 0) = #{rpcEnabled}
+            </when>
+        </choose>
+        <if test="excludeRpcEnabled != null">
+            and coalesce(rpc_enabled, 0) &lt;&gt; #{excludeRpcEnabled}
         </if>
         <if test="transferType != null">
             and transfer_type = #{transferType}
