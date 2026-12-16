@@ -81,11 +81,8 @@ public class TelemetryFilterService {
             if (systemId != null) {
                 throw new IllegalArgumentException("展开所属系统时必须指定设备卫星主键");
             }
-            for (DeviceSatelliteOptionVO device : deviceMapper.findOptions(taskId, null)) {
-                nodes.add(TelemetryFilterNodeVO.of(device.getId(), device.getName(),
-                        TelemetryFilterNodeType.DEVICE, false, true));
-            }
-            return nodes;
+            // 根层复用参数解析配置的同名设备分组，真实设备仍按需展开。
+            return groupDeviceNodes(deviceMapper.findOptions(taskId, null), null);
         }
         if (deviceMapper.findActive(taskId, deviceId) == null) {
             throw new IllegalArgumentException("不存在有效的设备卫星");
@@ -122,12 +119,18 @@ public class TelemetryFilterService {
         }
 
         // 每个命中设备只读取一次分类配置，按系统主键复用文件夹节点。
-        List<TelemetryFilterNodeVO> devices = new ArrayList<>();
-        for (Map.Entry<Long, List<TelemetryFilterSearchRecord>> entry : matchesByDevice.entrySet()) {
-            Long deviceId = entry.getKey();
-            List<TelemetryFilterSearchRecord> records = entry.getValue();
-            TelemetryFilterNodeVO device = TelemetryFilterNodeVO.of(
-                    deviceId, records.get(0).getDeviceSatelliteName(), TelemetryFilterNodeType.DEVICE, false, false);
+        if (matchesByDevice.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<DeviceSatelliteOptionVO> matchedOptions = new ArrayList<>();
+        Map<Long, TelemetryFilterNodeVO> devices = new HashMap<>();
+        for (DeviceSatelliteOptionVO option : deviceMapper.findOptions(taskId, null)) {
+            Long deviceId = option.getId();
+            List<TelemetryFilterSearchRecord> records = matchesByDevice.get(deviceId);
+            if (records == null) {
+                continue;
+            }
+            TelemetryFilterNodeVO device = TelemetryFilterNodeVO.fromDeviceOption(option, false);
             Map<Long, TelemetrySystemConfig> systems = new HashMap<>();
             for (TelemetrySystemConfig system : systemMapper.findByDevice(taskId, deviceId)) {
                 systems.put(system.getId(), system);
@@ -145,9 +148,31 @@ public class TelemetryFilterService {
                 parameter.setSystemName(record.getSystemName());
                 resolveSearchFolder(device, record.getSystemId(), systems, folders).addChild(parameter);
             }
-            devices.add(device);
+            matchedOptions.add(option);
+            devices.put(deviceId, device);
         }
-        return devices;
+        return groupDeviceNodes(matchedOptions, devices);
+    }
+
+    /** 用同一分组规则组织普通根节点和搜索树。 */
+    private List<TelemetryFilterNodeVO> groupDeviceNodes(List<DeviceSatelliteOptionVO> options,
+            Map<Long, TelemetryFilterNodeVO> searchNodes) {
+        List<TelemetryFilterNodeVO> roots = new ArrayList<>();
+        for (DeviceSatelliteOptionVO option : DeviceSatelliteOptionVO.groupDevices(options)) {
+            // 卫星保持根节点，设备挂到按名称生成的文件夹下。
+            if (option.getChildren() == null) {
+                roots.add(searchNodes == null ? TelemetryFilterNodeVO.fromDeviceOption(option, true)
+                        : searchNodes.get(option.getId()));
+                continue;
+            }
+            TelemetryFilterNodeVO folder = TelemetryFilterNodeVO.fromDeviceOption(option, false);
+            for (DeviceSatelliteOptionVO child : option.getChildren()) {
+                folder.addChild(searchNodes == null ? TelemetryFilterNodeVO.fromDeviceOption(child, true)
+                        : searchNodes.get(child.getId()));
+            }
+            roots.add(folder);
+        }
+        return roots;
     }
 
     /** 沿系统父级找到已挂接的文件夹，再从上往下补齐本次命中的路径。 */

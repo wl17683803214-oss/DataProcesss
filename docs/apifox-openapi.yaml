@@ -4609,7 +4609,7 @@ paths:
       - 数据处理
       summary: 按需展开遥测参数筛选树
       description: |-
-        传 selectionType 和 targetId 确定勾选场景。未传遥测代号时按层展开，首层返回设备，传 deviceSatelliteId 返回直属参数和根系统，再传 systemId 返回直属参数和子系统。传入非空 telemetryCode 时按代号包含内容搜索，返回设备、所属系统文件夹及匹配参数组成的树。未分类参数直接挂在设备下。只有搜索结果中的设备和系统节点包含 children。
+        传 selectionType 和 targetId 确定勾选场景。根层与参数解析配置一致，同名设备归入 device-group 文件夹，children 为实际设备，卫星直接位于根层。普通模式传实际节点的 id 作为 deviceSatelliteId 展开设备或卫星，再传 systemId 展开系统。搜索模式沿用相同分组，通过 children 返回命中参数及其所属系统路径。未分类参数直接挂在实际设备或卫星下。
         配置、查询和参数勾选均不接收任务编号，查询不按任务筛选。遥测与FEP文件保存时记录接收开始时最新运行中任务，无运行中任务不保存；校准记录、告警及统计独立于任务。
       parameters:
       - name: selectionType
@@ -4678,6 +4678,30 @@ paths:
                     items:
                       $ref: '#/components/schemas/TelemetryFilterTreeNode'
               examples:
+                groupedRoot:
+                  summary: 设备分组根节点
+                  value:
+                    code: 200
+                    message: 操作成功
+                    data:
+                    - key: 'device-group:测控设备'
+                      label: 测控设备
+                      nodeType: device-group
+                      nodeTypeName: 设备分组
+                      type: '2'
+                      selectable: false
+                      checked: false
+                      hasChildren: true
+                      children:
+                      - id: 12
+                        label: 测控设备
+                        code: '05010007'
+                        type: '2'
+                        nodeType: device
+                        nodeTypeName: 设备卫星
+                        selectable: false
+                        checked: false
+                        hasChildren: true
                 expand:
                   summary: 展开设备层级
                   value:
@@ -6686,11 +6710,23 @@ components:
         id:
           type: integer
           format: int64
+          description: 实际设备卫星、系统或参数主键，设备分组省略此字段
+        key:
+          type: string
+          description: 设备分组标识，与参数解析配置一致
+        code:
+          type: string
+          description: 实际设备的业务标识或卫星编码
+        type:
+          type: string
+          enum: ['1', '2']
+          description: 1为卫星，2为设备或设备分组
         label:
           type: string
         nodeType:
           type: string
           enum:
+          - device-group
           - device
           - system
           - parameter
@@ -6714,7 +6750,7 @@ components:
           description: 搜索结果所属系统完整路径，未分类时不返回
         children:
           type: array
-          description: 搜索模式中设备或系统文件夹的匹配子节点
+          description: 设备分组的实际设备节点，或搜索模式中设备卫星及系统的匹配子节点
           items:
             $ref: '#/components/schemas/TelemetryFilterTreeNode'
     InterfaceSpeedMqMessage:
