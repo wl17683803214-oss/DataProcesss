@@ -39,6 +39,8 @@ public class InterfaceMessageOrderBuffer {
     private static final Logger LOGGER = LoggerFactory.getLogger(InterfaceMessageOrderBuffer.class);
     /** PDXP包序号使用无符号三十二位整数。 */
     private static final long SEQUENCE_MASK = 0xFFFFFFFFL;
+    /** 首次发送失败后最多再尝试三次。 */
+    private static final int MAX_RETRIES = 3;
     /** 在相邻半个序号空间内识别回绕，避免零排在最大序号前面。 */
     private static final long SEQUENCE_HALF = 0x80000000L;
     /** 每次回绕递增的完整序号空间。 */
@@ -441,11 +443,30 @@ public class InterfaceMessageOrderBuffer {
             return true;
         }
 
-        /** 失败后保留队首并延迟重试。 */
+        /** 失败时按消息计数，达到上限后释放该条或整批并报告最终失败。 */
         private void scheduleRetry(PendingMessage head, RuntimeException exception) {
+            if (head.retriesScheduled >= MAX_RETRIES) {
+                int failedCount = pendingBatch == null ? 1 : pendingBatch.entries.size();
+                // 批次成员共享重试次数，最终失败时全部移出索引并归还容量。
+                if (pendingBatch == null) {
+                    removeSent(head);
+                } else {
+                    for (PendingMessage entry : pendingBatch.entries) {
+                        removeSent(entry);
+                    }
+                    pendingBatch = null;
+                }
+                retryAt = 0L;
+                report(head.config, head.sequenceNumber, "消息发送失败，已重试三次，移出队列条数：" + failedCount,
+                        exception);
+                return;
+            }
+            // 同一消息或批次保留原有等待间隔，每次失败只安排一次重试。
+            head.retriesScheduled++;
             retryAt = System.nanoTime()
                     + TimeUnit.MILLISECONDS.toNanos(properties.getMessageOrder().getRetryIntervalMillis());
-            report(head.config, head.sequenceNumber, "消息发送失败，保留本接口消息等待重试", exception);
+            report(head.config, head.sequenceNumber, "消息发送失败，等待第"
+                    + head.retriesScheduled + "次重试", exception);
         }
 
         /** 入口可能新增更小序号，因此必须按本次确认的记录删除索引。 */
@@ -518,6 +539,8 @@ public class InterfaceMessageOrderBuffer {
         private final long queuedAt = System.nanoTime();
         /** 以下字段由所属接口的周期任务首次登记时填写。 */
         private long extendedSequence;
+        /** 已安排的重试次数，批次由首条消息记录。 */
+        private int retriesScheduled;
         private long index;
 
         private PendingMessage(CollectInterfaceRuntimeConfig config, long sequenceNumber,

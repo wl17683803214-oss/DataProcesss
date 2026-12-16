@@ -24,7 +24,7 @@ info:
     通过fields中的参数解析配置id关联当前任务下的设备卫星信息，本地处理不填写satCode，设备名称第一个下划线前后分别写入channelName和bussinessId；Proto的frame_raw_data按data-processing.pdxp配置去掉数据域开头自定义数据和末尾遥测帧头，默认5和4字节，配置0表示没有；传输头默认2字节，也可配置为0或其他长度，PDXP标准包头固定32字节，GreptimeDB整帧表raw保留完整采集帧及各类头。字段按低位优先取位并低位对齐，Lua脚本根据公式编号选择整数或浮点等解码方式；先提取同帧全部原码，再按parameterTypes将processParam中的关联遥测代号替换为小端无符号原码整数，未声明位置仍为数值常量；processParam用斜线分隔并按顺序传递，decimalPlaces指定数值四舍五入小数位数，状态范围按计算后的结果判断。
     示例：遥测数据为CD AB，三行配置(tableIndex, telemetryCode, bitWidth)为(1, TM001, 3)、(2, TM002, 9)、(3, TM003, 4)，对应原始值为5、377、10，汇总为一帧TelemetryMessage。
     每项Telemetry的table_index取tableIndex、tm_symbol及字典键取telemetryCode；公式类型为空或编号未找到对应脚本时，统一输出小端无符号原码及精确文本，value_type为RAW，沿用原码状态检查、校准和入库流程，不因缺少脚本产生参数处理失败告警。已找到脚本但参数无效、执行失败或结果不合法时保留raw_data，value_type为BINARY，不生成计算值，并记录参数处理失败告警，其他参数继续。BINARY和TEXT不参与数值校准，数据库数值为NULL；本地数值或文本参数后续正常处理不再自动恢复PROCESS_CONFIG告警，故障记录和人工处理功能保留。
-    PDXP结果MQ发送：设备遥测按采集接口主键与已解析BID组合建立独立排序和去重缓冲，卫星和指令响应仍按采集接口主键隔离，同接口各BID共用接口容量上限，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本排序分组当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个排序分组内串行发送，RocketMQ顺序分组仍使用接口主键；消费端需要配合顺序消费。仅对同一排序分组待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。发送失败保留消息重试，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
+    PDXP结果MQ发送：设备遥测按采集接口主键与已解析BID组合建立独立排序和去重缓冲，卫星和指令响应仍按采集接口主键隔离，同接口各BID共用接口容量上限，原有请求字段和MQ消息体字段不变。data-processing.result.message-order.wait-millis配置等待毫秒数，默认1000；某包到期可带出本排序分组当前待发队列中的较小序号，较大序号继续等待，无固定秒级批次边界。每个排序分组内串行发送，RocketMQ顺序分组仍使用接口主键；消费端需要配合顺序消费。仅对同一排序分组待发队列内的同包号去重并告警，发送成功后不保留包号，晚到的小序号及再次到达的已发包号均正常入队；正常三十二位序号回绕按当前待发队列展开。首次发送失败后最多重试三次，仍失败则将该条消息或整批移出发送队列并记录告警，后续消息继续发送，缓冲超限拒绝并告警。处理成功统计表示消息已被缓冲接受，不代表MQ最终发送成功。缓冲使用本地内存，正常关闭在等待上限内按序刷新，异常退出不保证恢复。
     PDXP结果开关：处理服务以greptime.enabled控制正常整帧、异常整帧和参数入库，以data-processing.result.message-order.send-enabled控制遥测与指令响应的实际MQ发送。关闭MQ后仍入队、等待并排序，到期移除且不补发；实时缓存和推送独立运行。两个开关默认开启，修改后重启处理服务生效。
     设备PDXP包头BID按小端读取，原码单选、多选及JSON均将解出的无符号数值转成八位大写十六进制字符串，在协议配置的页签中匹配，并将该值写入Proto的bussinessId。例如包头字节04 03 02 01匹配后缀01020304。BID未匹配时记录告警。
     设备PDXP数据域格式选JSON时，按报文顺序遍历顶层所有数组（动态任务编号下的链路数组或DeviceParam设备数组），只读取各元素的Param对象。仅匹配包头BID对应页签的遥测代号，跨任务、链路或设备重复的代号保留最后一个有效值，整包合并为一条遥测消息。
@@ -4160,6 +4160,98 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/CollectInterfaceOptions'
+  /ws/dashboard/collection:
+    get:
+      tags:
+      - 总览
+      summary: 数据采集总览全量推送
+      security: []
+      description: |
+        使用原生 WebSocket 连接，十秒内发送首条文本消息 {"accessToken":"当前登录令牌"}。鉴权失败、超时或范围无效时以 1008 关闭。
+        鉴权后立即返回完整快照，默认每秒推送一次，格式与 GET /dashboard/collection 成功响应一致。前端直接覆盖卡片、曲线和表格，切换范围时重新连接。
+        统计仍按五秒窗口对齐，相邻快照可能相同。慢查询或发送繁忙时跳过相应轮次。
+      parameters:
+      - name: range
+        in: query
+        required: false
+        description: 统计时间范围：3h为近3小时，24h为近24小时，7d为近7天
+        schema:
+          type: string
+          enum:
+          - 3h
+          - 24h
+          - 7d
+          default: 3h
+          x-apifox-enum:
+          - value: 3h
+            name: 近3小时
+            description: 统计近3小时数据
+          - value: 24h
+            name: 近24小时
+            description: 统计近24小时数据
+          - value: 7d
+            name: 近7天
+            description: 统计近7天数据
+      responses:
+        '101':
+          description: 升级成功，请发送登录令牌
+      x-websocket:
+        protocol: json
+        subscription:
+          type: object
+          required: [accessToken]
+          properties:
+            accessToken:
+              type: string
+              description: 当前登录令牌
+        message:
+          $ref: '#/components/responses/DashboardCollectionSuccess/content/application~1json/schema'
+  /ws/dashboard/processing:
+    get:
+      tags:
+      - 总览
+      summary: 数据处理总览全量推送
+      security: []
+      description: |
+        使用原生 WebSocket 连接，十秒内发送首条文本消息 {"accessToken":"当前登录令牌"}。鉴权失败、超时或范围无效时以 1008 关闭。
+        鉴权后立即返回完整快照，默认每秒推送一次，格式与 GET /dashboard/processing 成功响应一致。前端直接覆盖卡片、曲线和表格，切换范围时重新连接。
+        统计仍按五秒窗口对齐，相邻快照可能相同。慢查询或发送繁忙时跳过相应轮次。
+      parameters:
+      - name: range
+        in: query
+        required: false
+        description: 统计时间范围：3h为近3小时，24h为近24小时，7d为近7天
+        schema:
+          type: string
+          enum:
+          - 3h
+          - 24h
+          - 7d
+          default: 3h
+          x-apifox-enum:
+          - value: 3h
+            name: 近3小时
+            description: 统计近3小时数据
+          - value: 24h
+            name: 近24小时
+            description: 统计近24小时数据
+          - value: 7d
+            name: 近7天
+            description: 统计近7天数据
+      responses:
+        '101':
+          description: 升级成功，请发送登录令牌
+      x-websocket:
+        protocol: json
+        subscription:
+          type: object
+          required: [accessToken]
+          properties:
+            accessToken:
+              type: string
+              description: 当前登录令牌
+        message:
+          $ref: '#/components/responses/DashboardProcessingSuccess/content/application~1json/schema'
   /ws/telemetry:
     get:
       tags:
