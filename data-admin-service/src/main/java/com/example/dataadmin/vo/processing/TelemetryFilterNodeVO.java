@@ -1,6 +1,7 @@
 package com.example.dataadmin.vo.processing;
 
 import com.example.dataadmin.enums.TelemetryFilterNodeType;
+import com.example.dataadmin.enums.DeviceSatelliteType;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.util.ArrayList;
@@ -56,7 +57,14 @@ public class TelemetryFilterNodeVO {
     /** 将参数解析配置中的设备或分组转换为筛选节点。 */
     public static TelemetryFilterNodeVO fromDeviceOption(DeviceSatelliteOptionVO option, boolean lazy) {
         boolean group = option.getChildren() != null;
-        TelemetryFilterNodeVO node = of(option.getId(), option.getName(),
+        // 实际设备按页签规则显示名称和业务标识，缺少编码时显示名称。
+        String label = option.getName();
+        String code = option.getCode();
+        if (!group && DeviceSatelliteType.DEVICE.getValue().equals(option.getType())
+                && code != null && !code.trim().isEmpty()) {
+            label = label + "_" + code;
+        }
+        TelemetryFilterNodeVO node = of(option.getId(), label,
                 group ? TelemetryFilterNodeType.DEVICE_GROUP : TelemetryFilterNodeType.DEVICE, false, lazy);
         node.key = option.getKey();
         node.code = option.getCode();

@@ -4694,7 +4694,7 @@ paths:
                       hasChildren: true
                       children:
                       - id: 12
-                        label: 测控设备
+                        label: 测控设备_05010007
                         code: '05010007'
                         type: '2'
                         nodeType: device
@@ -6723,6 +6723,7 @@ components:
           description: 1为卫星，2为设备或设备分组
         label:
           type: string
+          description: 节点显示文本。实际设备有编码时为名称_编码，设备分组显示设备名称。
         nodeType:
           type: string
           enum:
