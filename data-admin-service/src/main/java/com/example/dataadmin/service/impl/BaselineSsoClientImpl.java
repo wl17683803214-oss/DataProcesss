@@ -83,8 +83,9 @@ public class BaselineSsoClientImpl implements BaselineSsoClient {
 
     /** 校验固定客户端配置和平台接口根地址。 */
     private void validateConfiguration() {
-        if (!hasText(properties.getApiBaseUrl())) {
-            throw new IllegalStateException("基线平台接口地址未配置");
+        // 独立校验认证地址，避免误用基线业务服务。
+        if (!hasText(properties.getAuthBaseUrl())) {
+            throw new IllegalStateException("统一认证服务地址未配置");
         }
         if (!hasText(properties.getClientId())) {
             throw new IllegalStateException("基线平台客户端编号未配置");
@@ -224,7 +225,8 @@ public class BaselineSsoClientImpl implements BaselineSsoClient {
 
     /** 拼接平台接口地址并统一处理结尾斜线。 */
     private String endpoint(String path) {
-        String baseUrl = properties.getApiBaseUrl().trim();
+        // 验票、用户和角色查询共用统一认证服务地址。
+        String baseUrl = properties.getAuthBaseUrl().trim();
         return baseUrl.endsWith("/")
                 ? baseUrl.substring(0, baseUrl.length() - 1) + path
                 : baseUrl + path;

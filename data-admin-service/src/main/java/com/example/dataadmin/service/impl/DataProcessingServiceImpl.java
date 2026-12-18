@@ -208,7 +208,7 @@ public class DataProcessingServiceImpl implements DataProcessingService {
     /** 将处理服务 CPU 和本机内存指标格式化为页面字段。 */
     private void applyRuntimeMetric(DataProcessingRealtimeVO result) {
         // 第一步：复用当前健康查询的 CPU 口径，采样有效时附上百分号。
-        Double cpuUsage = systemResourceMetrics.readCurrentCpuUsage(systemResourceMetrics::readCpuUsage);
+        Double cpuUsage = systemResourceMetrics.readCpuUsage();
         result.setCpuUsage(cpuUsage == null ? null : String.format(Locale.ROOT, "%.2f%%", cpuUsage));
         // 第二步：读取机器物理内存使用率，保持与系统告警一致的计算口径。
         result.setMemoryUsage(String.format(

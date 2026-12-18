@@ -20,6 +20,12 @@ spec:
       labels:
         app: sjcl-data-admin-service
     spec:
+      # 读取当前节点的整机 CPU 统计。
+      volumes:
+      - name: host-cpu-stat
+        hostPath:
+          path: /proc/stat
+          type: File
       containers:
       - env:
         - name: SPRING_CLOUD_NACOS_SERVER_ADDR
@@ -69,6 +75,10 @@ spec:
         image: 10.126.100.164:30444/sjcl/data-admin-service:48df75c1
         imagePullPolicy: IfNotPresent
         name: sjcl-data-admin-service
+        volumeMounts:
+        - name: host-cpu-stat
+          mountPath: /host/proc/stat
+          readOnly: true
         ports:
         - containerPort: 8082
           name: http

@@ -1,63 +1,61 @@
 package com.example.dataadmin.service.monitor.support;
 
-import com.example.common.tool.HttpRequestTool;
 import com.example.dataadmin.config.SystemMonitorProperties;
-import com.fasterxml.jackson.databind.JsonNode;
-import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
-
+import java.io.BufferedReader;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
-import java.util.function.DoubleSupplier;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
 
-/** 系统监控和处理页面共用的资源指标读取组件。 */
+/** 系统告警和处理页面共用的资源采集组件。 */
 @Component
 public class SystemResourceMetrics {
 
-    /** 当前查询使用的处理服务内网地址配置。 */
-    private final SystemMonitorProperties monitorProperties;
-    /** 内部 CPU 查询的连接和读取超时，单位毫秒。 */
-    private final HttpRequestTool processCpuClient = new HttpRequestTool(500, 500);
+    private final SystemMonitorProperties properties;
+    private long previousTotal;
+    private long previousIdle;
+    private boolean hasBaseline;
+    private volatile Double cpuUsage;
 
-    public SystemResourceMetrics(SystemMonitorProperties monitorProperties) {
-        this.monitorProperties = monitorProperties;
+    public SystemResourceMetrics(SystemMonitorProperties properties) {
+        this.properties = properties;
     }
 
-    /** 查询处理进程 CPU，地址留空时使用调用方提供的本机读数。 */
-    public Double readCurrentCpuUsage(DoubleSupplier localCpuUsage) {
-        // 本机部署允许留空地址，按原方式返回本机读数。
-        String processCpuUrl = monitorProperties.getProcessCpuUrl();
-        if (!StringUtils.hasText(processCpuUrl)) {
-            return localCpuUsage.getAsDouble();
-        }
+    /** 返回最近一次整机采样，尚无有效读数时返回空值。 */
+    public Double readCpuUsage() {
+        return cpuUsage;
+    }
 
-        try {
-            // 复用处理服务的后台采样值，只接受正常响应中的数值。
-            JsonNode response = processCpuClient.get(processCpuUrl, JsonNode.class);
-            if (response != null && response.path("code").asInt() == 200) {
-                JsonNode value = response.path("data");
-                if (value.isNumber()) {
-                    return value.doubleValue();
-                }
+    /** 定时采集整机累计计数，两个业务入口共用采样结果。 */
+    @Scheduled(fixedDelay = 1000)
+    public void sampleCpuUsage() {
+        try (BufferedReader reader = Files.newBufferedReader(Paths.get(properties.getHostCpuStatPath()))) {
+            // 读取所有核心汇总，访客时间已计入用户时间，无需重复相加。
+            String line = reader.readLine();
+            String[] fields = line == null ? new String[0] : line.trim().split("\\s+");
+            if (fields.length < 9 || !"cpu".equals(fields[0])) {
+                throw new IOException("整机CPU统计格式无效");
             }
-        } catch (IllegalStateException | IllegalArgumentException exception) {
-            // 采样服务暂时不可达时，用空值表示，接口仍可返回其他指标。
-            return null;
+            long total = 0;
+            for (int index = 1; index <= 8; index++) {
+                total += Long.parseLong(fields[index]);
+            }
+            // 按两次计数的差值计算非空闲百分比。
+            long idle = Long.parseLong(fields[4]);
+            long elapsed = total - previousTotal;
+            long idleElapsed = idle - previousIdle;
+            cpuUsage = hasBaseline && elapsed > 0 && idleElapsed >= 0 && idleElapsed <= elapsed
+                    ? Math.round((elapsed - idleElapsed) * 10000D / elapsed) / 100D : null;
+            previousTotal = total;
+            previousIdle = idle;
+            hasBaseline = true;
+        } catch (IOException | IllegalArgumentException exception) {
+            // 采样失败后重新建立基线，缺失期间跳过CPU告警判定。
+            hasBaseline = false;
+            cpuUsage = null;
         }
-        return null;
-    }
-
-    /** 读取机器整体CPU使用百分比，无法采样时沿用系统告警的零值口径。 */
-    public double readCpuUsage() {
-        // 第一步：检查当前运行环境是否支持系统资源采集。
-        java.lang.management.OperatingSystemMXBean bean =
-                ManagementFactory.getOperatingSystemMXBean();
-        if (!(bean instanceof com.sun.management.OperatingSystemMXBean)) {
-            return 0D;
-        }
-        // 第二步：将系统CPU负载换算为百分比，保留两位小数。
-        double value = ((com.sun.management.OperatingSystemMXBean) bean)
-                .getSystemCpuLoad();
-        return Math.round(Math.max(0D, value * 100D) * 100D) / 100D;
     }
 
     /** 读取机器已使用物理内存占总物理内存的百分比。 */

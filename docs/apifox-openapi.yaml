@@ -7768,7 +7768,7 @@ components:
           format: date-time
         cpuUsagePercent:
           type: number
-          description: CPU 使用率百分比。当前健康查询可按配置返回处理服务进程的读数，采样不可用时为空。健康历史仍为管理服务所在环境的读数。
+          description: 管理服务所在宿主机的整机CPU非空闲百分比，采样不可用时为空。
           nullable: true
         memoryUsagePercent:
           type: number
@@ -11268,7 +11268,7 @@ components:
                   cpuUsage:
                     type: string
                     nullable: true
-                    description: 与当前系统健康查询同口径的 CPU 使用率，保留两位小数并包含百分号，可超过 100%。采样不可用时为 null。
+                    description: 管理服务所在宿主机的整机CPU非空闲百分比，采样不可用时为空。
                   memoryUsage:
                     type: string
                     description: 管理服务所在机器物理内存使用率，与系统告警同口径，保留两位小数，值中包含百分号；无有效指标时为0.00%
@@ -11277,7 +11277,7 @@ components:
             message: 操作成功
             data:
               processRate: 2400 条/秒
-              cpuUsage: 125.00%
+              cpuUsage: 36.50%
               memoryUsage: 23.50%
     CollectInterfaceOptions:
       description: 操作成功
@@ -12193,7 +12193,7 @@ components:
               heartbeatStatus: WAITING
               heartbeatStatusName: 等待心跳
               lastHeartbeatTime: null
-              cpuUsagePercent: 125.0
+              cpuUsagePercent: 36.5
               memoryUsagePercent: 58.2
               diskUsagePercent: 42.1
               healthScore: 42

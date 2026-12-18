@@ -172,10 +172,7 @@ public class SystemMonitorServiceImpl implements SystemMonitorService {
     @Override
     public SysMonitorSnapshot getSystemMonitorCurrent() {
         // 页面主动查询时即时采集，避免缓存掩盖接口开关和服务状态变化。
-        SysMonitorSnapshot snapshot = buildSnapshot();
-        // 当前查询复用处理服务的 CPU 读数，本机模式直接使用本次已采集的值。
-        snapshot.setCpuUsagePercent(systemResourceMetrics.readCurrentCpuUsage(snapshot::getCpuUsagePercent));
-        return snapshot;
+        return buildSnapshot();
     }
 
     @Override
@@ -194,7 +191,7 @@ public class SystemMonitorServiceImpl implements SystemMonitorService {
     private SysMonitorSnapshot buildSnapshot() {
         LocalDateTime now = LocalDateTime.now();
         Long heartbeatMillis = readProcessHeartbeat();
-        double cpu = readCpuUsage();
+        Double cpu = systemResourceMetrics.readCpuUsage();
         double memory = readMemoryUsage();
         double disk = readDiskUsage();
 
@@ -244,7 +241,7 @@ public class SystemMonitorServiceImpl implements SystemMonitorService {
                 new ArrayList<SystemHealthAlarmChangeVO>();
 
         addAlarmChange(changes, checkMetric(
-                snapshot, "cpu_usage", "计算服务CPU",
+                snapshot, "cpu_usage", "管理服务宿主机CPU",
                 snapshot.getCpuUsagePercent(), cpuThreshold, "CPU使用率"));
         addAlarmChange(changes, checkMetric(
                 snapshot, "memory_usage", "计算服务内存",
@@ -387,12 +384,6 @@ public class SystemMonitorServiceImpl implements SystemMonitorService {
         }
     }
 
-    /** CPU与内存统一委托共用组件采集，保证处理页面和系统告警口径一致。 */
-    private double readCpuUsage() {
-        // 读取管理服务所在机器整体CPU使用率。
-        return systemResourceMetrics.readCpuUsage();
-    }
-
     /** 读取管理服务所在机器的物理内存使用率。 */
     private double readMemoryUsage() {
         // 与处理页面复用同一物理内存计算逻辑。
@@ -413,9 +404,9 @@ public class SystemMonitorServiceImpl implements SystemMonitorService {
                 && heartbeatMillis >= System.currentTimeMillis() - heartbeatTimeoutMillis;
     }
 
-    private int calculateHealthScore(double cpu, double memory, double disk) {
+    private int calculateHealthScore(Double cpu, double memory, double disk) {
         return Math.max(0,
-                (int) Math.round(100 - Math.max(cpu, Math.max(memory, disk))));
+                (int) Math.round(100 - Math.max(cpu == null ? 0D : cpu, Math.max(memory, disk))));
     }
 
     private static LocalDateTime timestampToLocalDateTime(long timestamp) {
